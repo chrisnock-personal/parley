@@ -8,6 +8,7 @@ import { TTS_AVAILABLE, ReadAloudPrefs, loadPrefs, savePrefs, primeSpeech, speak
 import { CallManager, SlotId, SlotState, SlotStates, ICM_SLOT, lineSlot, idleSlot, CallEventPayload } from './calls';
 import { Preset, loadPresets, presetPlan, savePresets } from './presets';
 import { PresetsSettings } from './presetsPanel';
+import { FeedDuckSettings, loadFeedDuck, saveFeedDuck } from './feedsPanel';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -1158,9 +1159,10 @@ function ReadAloudSettings({ prefs, onChange, groups }: {
   );
 }
 
-function ProfileMenu({ name, extension, lineStatus, recorded, groups, hasPhoto, onPhotoChanged, raPrefs, onRaPrefs, raGroups, devicePrefs, onDevicePrefs, keyboard, presets }: {
+function ProfileMenu({ name, extension, lineStatus, recorded, groups, hasPhoto, onPhotoChanged, raPrefs, onRaPrefs, raGroups, devicePrefs, onDevicePrefs, keyboard, presets, feedDuck }: {
   keyboard?: React.ReactNode;
   presets?: React.ReactNode;
+  feedDuck?: React.ReactNode;
   name: string; extension: string; lineStatus: string; recorded: boolean; groups: string[];
   devicePrefs: DevicePrefs; onDevicePrefs: (p: DevicePrefs) => void;
   hasPhoto: boolean; onPhotoChanged: () => void;
@@ -1228,6 +1230,7 @@ function ProfileMenu({ name, extension, lineStatus, recorded, groups, hasPhoto, 
           <ReadAloudSettings prefs={raPrefs} onChange={onRaPrefs} groups={raGroups} />
           {presets}
           {keyboard}
+          {feedDuck}
         </div>
       )}
     </div>
@@ -1315,6 +1318,9 @@ export default function App() {
   // Presets (issue #8): saved per device.
   const [presets, setPresetsState] = useState<Preset[]>(loadPresets);
   const changePresets = (list: Preset[]) => { savePresets(list); setPresetsState(list); };
+  // Feed groups that duck while others talk (issue #10): per device.
+  const [feedDuckCodes, setFeedDuckCodes] = useState<string[]>(loadFeedDuck);
+  const changeFeedDuck = (codes: string[]) => { saveFeedDuck(codes); setFeedDuckCodes(codes); };
   // Listen-only groups: who talks in each (dial code -> extensions), from the 1s poll.
   const [talkers, setTalkers] = useState<Record<string, string[]>>({});
   // Listen-only groups this listener was brought into by a talker, and ones
@@ -1843,6 +1849,14 @@ export default function App() {
       dialGroup(b);
     }
   };
+  // Feed ducking follows the device choice for every group on the buttons (issue #10).
+  // Depend on the button codes, not just their count, so a renamed button is picked up.
+  const feedButtonCodes = groupButtons.map((b) => b.target_group_dial_code!).join('\0');
+  useEffect(() => {
+    for (const code of feedButtonCodes.split('\0').filter(Boolean)) {
+      managerRef.current.setFeedDuck(lineSlot(code), feedDuckCodes.includes(code));
+    }
+  }, [feedDuckCodes, feedButtonCodes]);
   const actions: SlotActions = {
     setMuted: (slot, m) => managerRef.current.setMuted(slot, m),
     setListenMuted: (slot, v) => managerRef.current.setListenMuted(slot, v),
@@ -1884,6 +1898,8 @@ export default function App() {
             presets={<PresetsSettings presets={presets} canJoin={lineUp} onChange={changePresets} onApply={applyPreset}
               groups={groupButtons.map((b) => ({ code: b.target_group_dial_code!, name: buttonLabel(b) }))}
               joined={groupButtons.filter(isJoined).map((b) => b.target_group_dial_code!)} />}
+            feedDuck={<FeedDuckSettings groups={groupButtons.map((b) => ({ code: b.target_group_dial_code!, name: buttonLabel(b) }))}
+              selected={feedDuckCodes} onChange={changeFeedDuck} />}
             raGroups={groupButtons.filter((b) => b.read_aloud && b.target_group_chat_enabled).map(buttonLabel)} />
           <span className={`line-status line-${lineStatus}`}>
             {lineStatus === 'registered' ? '● line up' : lineStatus === 'connecting' ? '○ connecting…' : '✕ line down -retrying'}
