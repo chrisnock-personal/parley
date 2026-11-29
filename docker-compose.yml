@@ -86,8 +86,10 @@ services:
       PBX_BASE_URL:     "http://${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}:9080"
       # The transcriber's who's-talking endpoint (host network, like pbx-core).
       TRANSCRIBER_URL:  "http://${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}:9081"
-      # The Health page's container logs, from log-reader (#37).
-      LOG_READER_URL: http://log-reader:9300
+      # The Health page's container logs, from log-reader (#37). Set
+      # LOG_READER_URL=https://log-reader:9300 in .env once log-reader has TLS
+      # (#35); the CA then goes through NODE_EXTRA_CA_CERTS (see README).
+      LOG_READER_URL: ${LOG_READER_URL:-http://log-reader:9300}
       # Archives (the Backups archive and transcripts/chat before deletion,
       # #28) are written under this folder, on the parley-archives volume.
       LOCAL_ARCHIVE_DIR: /var/lib/parley/archive
@@ -132,10 +134,17 @@ services:
       - label:disable
     environment:
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
+      # Optional TLS for this service (#35). Both empty means plain HTTP. Set
+      # both to PEM paths INSIDE this container (see the commented volumes).
+      LOG_READER_TLS_CERT: ${LOG_READER_TLS_CERT:-}
+      LOG_READER_TLS_KEY: ${LOG_READER_TLS_KEY:-}
     volumes:
       # Rootless podman's socket for uid 1000; needs `systemctl --user enable
       # --now podman.socket` on the host.
       - /run/user/1000/podman/podman.sock:/run/podman/podman.sock:Z
+      # For TLS, mount the certificate and key read-only, e.g.:
+      # - ${LOG_READER_TLS_CERT_HOST}:/etc/parley/log-reader/cert.pem:ro
+      # - ${LOG_READER_TLS_KEY_HOST}:/etc/parley/log-reader/key.pem:ro
     restart: unless-stopped
 
   controller-frontend:
