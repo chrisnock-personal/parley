@@ -75,6 +75,13 @@ Under the hood a group call (`*8<dial_code>`) is B2BUA'd by pbx-core to
 FreeSWITCH, which joins it into a `mod_conference` room of the same name,
 used purely as a mixer.
 
+**Presets** (per device, under the profile menu's *Presets*): save the groups
+you're in as a named preset, such as "Show", and apply it to join those groups
+in one go. Applying only joins: groups you're in that the preset doesn't name
+are left alone, so a live call is never dropped. A preset group that's no longer
+on your buttons is skipped. Presets are kept in this browser, not on the server.
+Stream Deck / Bitfocus Companion control is not in this change (see the PR).
+
 ### Direct intercom
 The **Intercom** card holds a user's ICM keys, one per person they call
 often. Press one and the other side answers by itself (pbx-core adds
