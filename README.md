@@ -175,9 +175,9 @@ never act while you're typing or with Ctrl/Alt/Cmd held.
 **Group moderators** (set on the console's Groups page) get a Mute/Unmute
 button beside each person in a joined group's Participants list. They can't
 mute themselves (their own mic controls stay theirs), and every change is
-audited. They can unmute only people they muted themselves; a Director mute
-is binding until the Director removes it. A moderator's Mute never replaces
-a mute someone else already set. The muted person sees
+audited. Any group moderator can unmute anyone in that group, including a
+Director mute. A moderator's Mute never replaces a mute someone else already
+set. The muted person sees
 *Muted by the Director* for a console mute, or the moderator's name for a
 client mute, and Push To Talk is off until they are unmuted. A console
 "mute everyone but…" is undone from Live; only one can be active in a group
