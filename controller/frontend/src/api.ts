@@ -47,7 +47,14 @@ export interface Group {
   holder_count?: number; // people with a button for it (list only)
 }
 
-export interface GroupHolder { button_id: string; user_id: string; name: string; extension: string; can_talk: boolean }
+export interface GroupHolder {
+  button_id: string; user_id: string; name: string; extension: string;
+  can_talk: boolean; can_moderate: boolean; // issue #11 / #24
+}
+
+export interface BulkMuteState {
+  group: string; name: string; except: string[]; by: string; at: string; count: number;
+}
 
 export interface GroupMember {
   id: string;
@@ -268,6 +275,17 @@ export const api = {
   setMute(group: string, extension: string, muted: boolean) {
     return req<{ ok: boolean; applied: number }>('/live/mute', { method: 'POST', body: JSON.stringify({ group, extension, muted }) });
   },
+  listBulkMutes() { return req<BulkMuteState[]>('/live/mute-all'); },
+  muteEveryoneBut(group: string, except: string[]) {
+    return req<{ ok: boolean; targets: string[]; spared: string[]; saved: number; failed: string[] }>('/live/mute-all', {
+      method: 'POST', body: JSON.stringify({ group, except }),
+    });
+  },
+  undoBulkMute(group: string) {
+    return req<{ ok: boolean; targets: string[]; spared: string[]; restored: number; failed: string[] }>('/live/mute-all/undo', {
+      method: 'POST', body: JSON.stringify({ group }),
+    });
+  },
   /** Live status pushed whenever it changes (issue #12). */
   liveStream(onData: (s: { registrations: LiveRegistration[]; calls: LiveCall[]; talking?: LiveTalking[] }) => void, signal: AbortSignal) {
     if (!token) return Promise.reject(new Error('not logged in'));
@@ -292,6 +310,9 @@ export const api = {
   listGroupHolders(groupId: string) { return req<GroupHolder[]>(`/groups/${groupId}/holders`); },
   setHolderCanTalk(groupId: string, buttonId: string, canTalk: boolean) {
     return req<GroupHolder>(`/groups/${groupId}/holders/${buttonId}`, { method: 'PATCH', body: JSON.stringify({ can_talk: canTalk }) });
+  },
+  setHolderModerator(groupId: string, buttonId: string, canModerate: boolean) {
+    return req<GroupHolder>(`/groups/${groupId}/holders/${buttonId}`, { method: 'PATCH', body: JSON.stringify({ can_moderate: canModerate }) });
   },
   listGroupMembers(groupId: string) { return req<GroupMember[]>(`/groups/${groupId}/members`); },
   addGroupMember(groupId: string, endpointId: string, role: 'member' | 'announcer' = 'member', canTalk = true) {

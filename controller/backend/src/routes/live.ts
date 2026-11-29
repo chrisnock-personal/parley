@@ -11,6 +11,8 @@ import * as pbxCore from '../services/pbxCoreService';
 import { getSnapshot, subscribeConsole } from '../services/liveHub';
 import { openStream } from '../services/stream';
 import { query } from '../db/pool';
+import { applyBulkMute, listBulkMutes, setGroupMute, undoBulkMute } from '../services/remoteMuteService';
+import { muteDeps } from '../services/muteDeps';
 
 const router = Router();
 router.use(requireAuth);
@@ -47,16 +49,54 @@ router.post('/mute', requireRole('admin', 'editor'), async (req, res, next) => {
     if (!g) return res.status(404).json({ error: 'No such group' });
     const who = users.find((u) => u.extension === extension)?.name ?? extension;
     // Saved first (issue #19): pbx-core loads these at start and every
-    // minute, so a mute outlives a pbx-core restart.
-    if (muted) {
-      await query(`INSERT INTO intercom_group_mutes (group_id, extension, muted_by) VALUES ($1, $2, $3)
-                   ON CONFLICT (group_id, extension) DO UPDATE SET muted_by = $3, muted_at = now()`, [g.id, extension, req.user!.email]);
-    } else {
-      await query(`DELETE FROM intercom_group_mutes WHERE group_id = $1 AND extension = $2`, [g.id, extension]);
-    }
-    const r = await pbxCore.setMute(group, extension, muted, req.user!.email);
+    // minute, so a mute outlives a pbx-core restart. The label shown to the
+    // muted person is "the Director"; the audit entry keeps the actor's email.
+    const r = await setGroupMute(muteDeps, {
+      groupId: g.id, group, extension, muted, by: muted ? 'the Director' : req.user!.email,
+    });
     await audit(req.user!.email, 'group', g.id, 'update', { member: who, muted });
     res.json({ ok: true, applied: r.applied });
+  } catch (err) { next(err); }
+});
+
+// ── Mute everyone but… (issue #24) ──────────────────────────────────────────
+// One action on the console, with one Undo. The service saves the old mute
+// state per person, so Undo restores that state instead of unmuting people
+// who were already muted before the action.
+router.get('/mute-all', async (_req, res, next) => {
+  try { res.json(await listBulkMutes(muteDeps)); } catch (err) { next(err); }
+});
+
+router.post('/mute-all', requireRole('admin', 'editor'), async (req, res, next) => {
+  try {
+    const { group, except } = req.body ?? {};
+    if (typeof group !== 'string' || !Array.isArray(except) || !except.every((e) => typeof e === 'string')) {
+      return res.status(400).json({ error: 'group and except (an array of extensions) are required' });
+    }
+    const g = (await listGroups()).find((x) => x.dial_code === group);
+    if (!g) return res.status(404).json({ error: 'No such group' });
+    const r = await applyBulkMute(muteDeps, {
+      groupId: g.id, group, except, actor: req.user!.email, by: 'the Director',
+    });
+    await audit(req.user!.email, 'group', g.id, 'update', {
+      bulk_mute: 'mute everyone but', except: r.spared, count: r.targets.length, failed: r.failed.length,
+    });
+    res.json({ ok: true, ...r });
+  } catch (err) { next(err); }
+});
+
+router.post('/mute-all/undo', requireRole('admin', 'editor'), async (req, res, next) => {
+  try {
+    const { group } = req.body ?? {};
+    if (typeof group !== 'string') return res.status(400).json({ error: 'group is required' });
+    const g = (await listGroups()).find((x) => x.dial_code === group);
+    if (!g) return res.status(404).json({ error: 'No such group' });
+    const r = await undoBulkMute(muteDeps, { groupId: g.id, group, by: req.user!.email });
+    if (!r) return res.status(404).json({ error: 'No bulk mute to undo in this group' });
+    await audit(req.user!.email, 'group', g.id, 'update', {
+      bulk_mute: 'undone', count: r.restored, failed: r.failed.length,
+    });
+    res.json({ ok: true, ...r });
   } catch (err) { next(err); }
 });
 
