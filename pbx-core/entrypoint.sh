@@ -18,12 +18,31 @@ set -euo pipefail
 # again, in case that ever stops being true.
 # The control port is loopback-only: only this container's own Node app
 # talks to it, and its shared secret travels in clear text.
-/usr/local/bin/drachtio --daemon \
-                        --contact "sip:*:5063;transport=udp,tcp" \
-                        --contact "sip:*:8188;transport=ws" \
-                        --loglevel info --sofia-loglevel 2 \
-                        --address 127.0.0.1 --port 9022 \
-                        --secret "${DRACHTIO_SECRET:?DRACHTIO_SECRET must be set in .env}"
+#
+# SIP over TLS (#35) is OPT-IN. With no SIP_TLS=on in .env, the listener is
+# not started and no certificate is needed -an existing install keeps its
+# UDP/TCP 5063 + WS 8188 behaviour. When it is on, the second contact uses
+# TLS 1.2+, a server certificate from the internal CA, and mandatory SDES SRTP
+# (index.ts/reinvite.ts). sip-tls.sh owns that decision, so it is testable.
+# shellcheck source=sip-tls.sh
+source /sip-tls.sh
+sip_tls_args
+if [ "${#SIP_TLS_ARGS[@]}" -gt 0 ]; then
+  echo "SIP/TLS enabled on port ${SIP_TLS_PORT:-5061} (SDES SRTP mandatory)"
+else
+  echo "SIP/TLS is off (set SIP_TLS=on and SIP_TLS_DIR to enable it on 5061)"
+fi
+
+drachtio_args=(--daemon \
+               --contact "sip:*:5063;transport=udp,tcp" \
+               --contact "sip:*:8188;transport=ws" \
+               --loglevel info --sofia-loglevel 2 \
+               --address 127.0.0.1 --port 9022 \
+               --secret "${DRACHTIO_SECRET:?DRACHTIO_SECRET must be set in .env}")
+if [ "${#SIP_TLS_ARGS[@]}" -gt 0 ]; then
+  drachtio_args+=("${SIP_TLS_ARGS[@]}")
+fi
+/usr/local/bin/drachtio "${drachtio_args[@]}"
 
 # --daemon forks and returns immediately regardless of whether the forked
 # process actually stayed up -a bind failure is otherwise silent: the script
@@ -54,5 +73,5 @@ for i in $(seq 1 20); do
 done
 echo "FATAL: drachtio did not stay up on its control port :9022 within 10s -" \
      "check for a SIP port bind conflict (e.g. another SIP stack already" \
-     "holding this host's UDP/TCP 5063 or WS 8188)." >&2
+     "holding this host's UDP/TCP 5063, WS 8188 or TLS 5061)." >&2
 exit 1

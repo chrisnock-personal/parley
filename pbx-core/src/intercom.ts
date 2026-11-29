@@ -3,7 +3,7 @@
 // picks up instantly (open-mic). No mixer needed for 2-party.
 
 import Srf from 'drachtio-srf';
-import { config } from './config';
+import { config, ownContactFor } from './config';
 import * as rtp from './rtpengine';
 import { lookup, aorKey, extOf, Binding } from './registrar';
 import { sdpMode } from './sdpInspect';
@@ -50,7 +50,7 @@ export function registerDirectIntercom(srf: Srf) {
       // 2. B2BUA to the callee's contact, carrying the auto-answer header
       //    and the rtpengine-anchored SDP.
       const { uas, uac } = await srf.createB2BUA(req, res, callee.contact, {
-        headers: { Contact: config.ownContact, ...config.autoAnswerHeaders },
+        headers: { Contact: ownContactFor(callee.transport), ...config.autoAnswerHeaders },
         localSdpB: sdpToCallee,
         // 3. When the callee answers, anchor its SDP and hand the result
         //    back to the caller -shaped for the caller's own transport.

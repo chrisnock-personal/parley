@@ -16,7 +16,17 @@
            project already holds 8088 too. nginx.conf's /ws proxy target
            must match. -->
       <contact>sip:*:8188;transport=ws</contact>
+      <!-- SIP over TLS (#35) is opt-in. entrypoint.sh adds this contact as a
+           CLI flag only when SIP_TLS=on, with certificate paths from .env;
+           this reference file just records the shape. SRTP is mandatory. -->
+      <contact>sips:*:5061;transport=tls</contact>
     </contacts>
+    <tls>
+      <min-tls-version>1.2</min-tls-version>
+      <key-file>/etc/parley/sip-tls/key.pem</key-file>
+      <cert-file>/etc/parley/sip-tls/cert.pem</cert-file>
+      <chain-file>/etc/parley/sip-tls/ca.pem</chain-file>
+    </tls>
     <timers><session-timer>1800</session-timer></timers>
   </sip>
   <cdrs>false</cdrs>
