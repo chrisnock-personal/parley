@@ -380,10 +380,12 @@ are unchanged.
 on the same ports, so the token is no longer sent in clear. Both services
 take the same pair, and every caller must switch with them: a plain-HTTP
 caller of an HTTPS server (or the reverse) fails, with no fallback.
-1. Make a certificate for the address callers use, with the host's IP in the
-   name, and keep the key `0600`:
-   `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout internal-key.pem -out internal-cert.pem -days 3650 -subj /CN=parley-internal -addext "subjectAltName=IP:<RTPENGINE_PUBLIC_IP>"`
-2. Mount the two files into pbx-core and the transcriber, and set the two variables there.
+1. Make a certificate for every address callers use. pbx-core and the
+   transcriber call each other on `127.0.0.1` by default, so include loopback
+   as well as the LAN IP, and keep the key `0600` with its owner matching the
+   user the container runs as (an unreadable key stops the service at start):
+   `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout internal-key.pem -out internal-cert.pem -days 3650 -subj /CN=parley-internal -addext "subjectAltName=IP:<RTPENGINE_PUBLIC_IP>,IP:127.0.0.1"`
+2. Mount the two files into pbx-core and the transcriber, and set the two variables there. Each service reads the pair only at start-up, so restart it after changing or replacing the certificate.
 3. In controller-backend, pbx-core and the transcriber, set `NODE_EXTRA_CA_CERTS` to the certificate (Node then trusts it as well as the system store).
 4. Switch the URLs to `https://`: `PBX_BASE_URL` and `TRANSCRIBER_URL` (controller-backend), `PBX_STATUS_URL` (transcriber), `TRANSCRIBER_POKE_URL` (pbx-core).
 
