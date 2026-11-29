@@ -351,6 +351,12 @@ input[type=checkbox] { accent-color: var(--accent); }
 .person-name { flex: 1; min-width: 0; }
 .person-ext { font-family: var(--mono); font-size: 11px; color: var(--dim); }
 .participants-empty { font-size: 12px; color: var(--dim); }
+/* Group moderators (issue #24): Mute/Unmute beside each person in the list. */
+.moderator-mute { font: 600 11px var(--sans); padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-3); color: var(--text); cursor: pointer; }
+.moderator-mute:hover:not(:disabled) { border-color: var(--danger); color: var(--danger); }
+.moderator-mute.on { border-color: var(--live); color: var(--live); }
+.moderator-mute:disabled { cursor: default; opacity: .6; }
+.participants-error { font-size: 12px; color: var(--danger); }
 
 .transcript {
   max-height: 280px; overflow-y: auto; background: var(--surface-3); border-radius: 10px;

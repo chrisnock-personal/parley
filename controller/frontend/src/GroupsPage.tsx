@@ -204,7 +204,8 @@ function GroupDetail({ group, users, inNow, talking, canEdit, isAdmin, onChanged
       )}
 
       <div className="c-sec"><span>Who has this group</span><span className="c-sec-note">{holders.length} {holders.length === 1 ? 'person' : 'people'}
-        {listenOnly && ` · ${holders.filter((h) => h.can_talk).length} talk`}</span></div>
+        {listenOnly && ` · ${holders.filter((h) => h.can_talk).length} talk`}
+        {holders.some((h) => h.can_moderate) && ` · ${holders.filter((h) => h.can_moderate).length} moderat${holders.filter((h) => h.can_moderate).length === 1 ? 'or' : 'ors'}`}</span></div>
       <div className="c-chips">
         {holders.map((h) => (
           <span key={h.button_id} className="c-chip with-avatar">
@@ -216,10 +217,17 @@ function GroupDetail({ group, users, inNow, talking, canEdit, isAdmin, onChanged
                 <Icon name="mic" size={11} />{h.can_talk ? 'Talks' : 'Listens'}
               </button>
             )}
+            <button type="button" className={`c-moderator${h.can_moderate ? ' on' : ''}`} aria-pressed={h.can_moderate}
+              disabled={!canEdit || busy}
+              title={h.can_moderate ? `${h.name} can mute others in their client. Click to remove` : `Let ${h.name} mute others in their client`}
+              onClick={() => run(() => api.setHolderModerator(group.id, h.button_id, !h.can_moderate))}>
+              Moderator
+            </button>
             {canEdit && <button aria-label={`Remove ${h.name}`} onClick={() => run(() => api.removeDirectoryUserButton(h.user_id, h.button_id))}><Icon name="x" size={12} /></button>}
           </span>
         ))}
         {!holders.length && <span className="c-help">Nobody has this group yet.</span>}
+        {holders.length > 0 && <span className="c-help c-moderator-help">Editors and admins set moderators here; a moderator gets Mute/Unmute beside each person in their own client's Participants list.</span>}
         {canEdit && free.length > 0 && (
           <select className="c-add" value="" aria-label="Give this group to someone"
             onChange={(e) => e.target.value && run(() => api.addDirectoryUserButton(e.target.value, { button_type: 'group', target_group_id: group.id }))}>

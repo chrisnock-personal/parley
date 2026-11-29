@@ -19,6 +19,7 @@ export interface Button {
   favourite: boolean; // group buttons: shown as a full card, joined or not
   read_aloud: boolean; // group buttons: typed messages read aloud while joined
   can_talk: boolean; // listen-only groups: this person talks; everyone else listens (issue #11)
+  can_moderate: boolean; // this group's moderator: may mute the others from the Participants list (issue #24)
   target_group_mode: 'talkback' | 'announce' | null; // 'announce' = listen only
 }
 
@@ -64,7 +65,8 @@ export interface GroupParticipant {
   extension: string;
   name: string;
   talking: boolean; // speaking right now (transcriber's per-member voice tap)
-  muted?: boolean; // muted from the console (issue #9): still hears, can't be heard
+  muted?: boolean; // muted from the console/moderator (issue #9/#24): still hears, can't be heard
+  mutedBy?: string | null; // label shown in the muted person's notice (issue #24)
 }
 
 export interface ShiftSummary { id: string; shift_start: string; shift_end: string; summary: string; partial: boolean; label: string; current: boolean }
@@ -161,6 +163,13 @@ export const api = {
   },
   groupParticipants(): Promise<LiveState> {
     return req('/groups/participants');
+  },
+  /** Moderators only: the server checks can_moderate on this group and that
+   * the target is in it right now (issue #24). */
+  setGroupMute(dialCode: string, extension: string, muted: boolean): Promise<{ ok: boolean; applied: number }> {
+    return req(`/groups/${encodeURIComponent(dialCode)}/mute`, {
+      method: 'POST', body: JSON.stringify({ extension, muted }),
+    });
   },
   /** The same view pushed whenever it changes (issue #12). */
   liveStream(onData: (s: LiveState) => void, signal: AbortSignal): Promise<void> {
