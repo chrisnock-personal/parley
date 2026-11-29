@@ -1,8 +1,9 @@
 // LivePage.tsx -what's happening right now: totals, each group in use with
 // who's in it and who's talking, direct calls, and everyone's online state.
-// From pbx-core's in-memory state (via /live), polled by App.
-import { useEffect, useState } from 'react';
-import { api, DirectoryUser, Group, LiveCall, LiveRegistration, LiveTalking } from './api';
+// From pbx-core's in-memory state (via /live), polled by App. Also the one
+// "mute everyone but…" action and its one-step Undo (issue #24).
+import { useCallback, useEffect, useState } from 'react';
+import { api, BulkMuteState, DirectoryUser, Group, GroupHolder, LiveCall, LiveRegistration, LiveTalking } from './api';
 import { Avatar, since } from './ui';
 
 export default function LivePage({ users, groups, registrations, calls, talking, liveError, onOpenPerson, canEdit, onChanged, onError }: {
@@ -18,6 +19,51 @@ export default function LivePage({ users, groups, registrations, calls, talking,
     setBusy(`${code}/${ext}`);
     try { await api.setMute(code, ext, muted); onChanged(); } catch (e) { onError((e as Error).message); } finally { setBusy(null); }
   };
+
+  // Bulk mute state lives in the controller, so Undo still works after a
+  // page reload or a pbx-core restart.
+  const [bulk, setBulk] = useState<BulkMuteState[]>([]);
+  const [picking, setPicking] = useState<string | null>(null);
+  const [holders, setHolders] = useState<GroupHolder[]>([]);
+  const [excepted, setExcepted] = useState<Set<string>>(() => new Set());
+  const refreshBulk = useCallback(() => {
+    api.listBulkMutes().then(setBulk).catch((e) => onError((e as Error).message));
+  }, [onError]);
+  useEffect(refreshBulk, [refreshBulk]);
+
+  const activeBulk = (code: string) => bulk.find((b) => b.group === code);
+  const openPicker = async (g: Group) => {
+    setPicking(g.dial_code);
+    setHolders([]);
+    setExcepted(new Set());
+    try { setHolders(await api.listGroupHolders(g.id)); }
+    catch (e) { onError((e as Error).message); setPicking(null); }
+  };
+  const toggleExcepted = (ext: string) => setExcepted((s) => {
+    const n = new Set(s);
+    if (n.has(ext)) n.delete(ext); else n.add(ext);
+    return n;
+  });
+  const applyBulk = async (code: string) => {
+    setBusy(`bulk/${code}`);
+    try {
+      const r = await api.muteEveryoneBut(code, [...excepted]);
+      if (r.failed.length) onError(`Muted ${r.targets.length} people, but pbx-core refused ${r.failed.length}. The saved mutes will apply on its next sync.`);
+      setPicking(null);
+      refreshBulk();
+      onChanged();
+    } catch (e) { onError((e as Error).message); } finally { setBusy(null); }
+  };
+  const undoBulk = async (code: string) => {
+    setBusy(`bulk/${code}`);
+    try {
+      const r = await api.undoBulkMute(code);
+      if (r.failed.length) onError(`Restored ${r.restored} mutes, but pbx-core refused ${r.failed.length}.`);
+      refreshBulk();
+      onChanged();
+    } catch (e) { onError((e as Error).message); } finally { setBusy(null); }
+  };
+
   const [, setTick] = useState(0);
   useEffect(() => { const t = window.setInterval(() => setTick((x) => x + 1), 1000); return () => window.clearInterval(t); }, []);
 
@@ -97,6 +143,52 @@ export default function LivePage({ users, groups, registrations, calls, talking,
             })}
             {!inUse.length && <div className="c-empty">No group calls right now.</div>}
           </section>
+
+          <section className="c-card">
+            <h2 className="c-h2">Mute everyone but…</h2>
+            <p className="c-help">Pick the people who keep talking in a group; everyone else is muted in one step. Undo puts back whoever was already muted before.</p>
+            {groups.map((g) => {
+              const active = activeBulk(g.dial_code);
+              const pickingThis = picking === g.dial_code;
+              return (
+                <div key={g.id}>
+                  <div className="c-live-row c-bulk-row">
+                    <div className="c-grow">
+                      <strong>{g.name}</strong> <span className="c-mono">*8{g.dial_code}</span>
+                      {active && <div className="c-muted-note">Everyone muted except {active.except.length ? active.except.map(nameOf).join(', ') : 'nobody'} · {active.count} muted by {active.by}</div>}
+                    </div>
+                    {active
+                      ? <button className="c-btn small danger" disabled={!canEdit || busy === `bulk/${g.dial_code}`}
+                          title={canEdit ? `Undo: restore the mutes from ${since(active.at)}` : 'Editors and admins only'}
+                          onClick={() => void undoBulk(g.dial_code)}>Undo bulk mute</button>
+                      : <button className="c-btn small" disabled={!canEdit || !!picking}
+                          title={canEdit ? undefined : 'Editors and admins only'}
+                          onClick={() => void openPicker(g)}>Mute everyone but…</button>}
+                  </div>
+                  {pickingThis && (
+                    <div className="c-live-members c-bulk-picker">
+                      {holders.length
+                        ? holders.map((h) => (
+                          <label key={h.button_id} className="c-bulk-person">
+                            <input type="checkbox" checked={excepted.has(h.extension)} onChange={() => toggleExcepted(h.extension)} />
+                            <Avatar name={h.name} id={h.extension} size={22} />{h.name} <span className="c-mono">{h.extension}</span>
+                          </label>
+                        ))
+                        : <span className="c-help">Nobody has this group yet.</span>}
+                      <div className="c-actions">
+                        <button className="c-btn small primary" disabled={busy === `bulk/${g.dial_code}`}
+                          onClick={() => void applyBulk(g.dial_code)}>{busy === `bulk/${g.dial_code}` ? 'Muting…' : 'Mute the others'}</button>
+                        <button className="c-btn small" onClick={() => setPicking(null)}>Cancel</button>
+                      </div>
+                      <p className="c-help">Checked people keep talking. Saved in the audit log, and undone in one step from here.</p>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {!groups.length && <div className="c-empty">No groups yet.</div>}
+          </section>
+
           <section className="c-card">
             <h2 className="c-h2">Direct calls</h2>
             {directCalls.map((c) => (

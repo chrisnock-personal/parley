@@ -10,6 +10,8 @@ import { getLiveStatus } from '../services/pbxCoreService';
 import { listLines } from '../services/transcriptService';
 import { latestIds, listMessages, postMessage } from '../services/chatService';
 import { buildClientPayload, getSnapshot, groupIdsOf, loadUserCtx, subscribeClient } from '../services/liveHub';
+import { moderatorCanUnmute, setGroupMute } from '../services/remoteMuteService';
+import { muteDeps } from '../services/muteDeps';
 import { openStream } from '../services/stream';
 import { findSummary, listSummaries, summarySourceLines } from '../services/summaryService';
 import { summaryIsCurrent, summaryLabel } from '../services/shiftTimes';
@@ -60,6 +62,47 @@ router.patch('/buttons/:id', requireIntercomClientAuth, async (req, res, next) =
     }
     await setButtonPrefs(req.intercomClientUser!.id, req.params.id, { favourite, read_aloud });
     res.json({ ok: true });
+  } catch (err) { next(err); }
+});
+
+// Group moderators (issue #24): mute/unmute someone in one of their own
+// groups from the client's Participants list. A console editor/admin grants
+// can_moderate on the person's button; nothing here can grant it. The target
+// must be in that group right now, and can never be the moderator themselves
+// (their own mic stays under their own control). Uses the same DB record and
+// pbx-core mute path as the console, with its own authorisation and audit.
+router.post('/groups/:code/mute', requireIntercomClientAuth, async (req, res, next) => {
+  try {
+    const { extension, muted } = req.body ?? {};
+    if (typeof extension !== 'string' || !extension || typeof muted !== 'boolean') {
+      return res.status(400).json({ error: 'extension and muted are required' });
+    }
+    const u = req.intercomClientUser!;
+    const buttons = await listButtons(u.id);
+    const button = buttons.find((b) => b.button_type === 'group' && b.target_group_dial_code === req.params.code);
+    if (!button?.target_group_id) return res.status(404).json({ error: 'Not one of your groups' });
+    if (!button.can_moderate) return res.status(403).json({ error: 'You are not a moderator of this group' });
+    if (extension.toLowerCase() === u.extension.toLowerCase()) {
+      return res.status(400).json({ error: 'Use your own mic controls to mute yourself' });
+    }
+    const live = await getLiveStatus();
+    const target = live.calls.find((c) => c.kind === 'group' && c.to === req.params.code
+      && c.from.toLowerCase() === extension.toLowerCase());
+    if (!target) return res.status(404).json({ error: 'Not in this group right now' });
+    const actor = `${u.name} (${u.extension})`;
+    const label = `Moderator ${actor}`;
+    if (!muted && !await moderatorCanUnmute(muteDeps, {
+      groupId: button.target_group_id, extension: target.from, label,
+    })) {
+      return res.status(403).json({ error: 'You can unmute only people you muted' });
+    }
+    const r = await setGroupMute(muteDeps, {
+      groupId: button.target_group_id, group: req.params.code, extension: target.from,
+      muted, by: label,
+    });
+    await audit(u.extension, 'group', button.target_group_id, 'update',
+      { member: target.fromName || target.from, muted, moderator: actor });
+    res.json({ ok: true, applied: r.applied });
   } catch (err) { next(err); }
 });
 

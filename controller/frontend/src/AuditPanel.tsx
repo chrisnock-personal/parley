@@ -82,6 +82,9 @@ export function describe(e: AuditLogEntry, groups: Group[]): string {
     else if (k === 'removed_button') parts.push('a group or key removed');
     else if (k === 'muted') parts.push(`${m.member ?? 'someone'} ${v ? 'muted' : 'unmuted'}`);
     else if (k === 'can_talk') parts.push(`${m.holder ?? 'someone'} ${v ? 'can talk' : 'listens only'}`);
+    else if (k === 'can_moderate') parts.push(`${m.holder ?? 'someone'} ${v ? 'made moderator' : 'no longer a moderator'}`);
+    else if (k === 'bulk_mute') parts.push(String(v));
+    else if (k === 'moderator') parts.push(`by ${v}`);
     else if (k === 'avatar') parts.push(v === 'removed' ? 'photo removed' : 'photo changed');
   }
   const what = e.entity_type === 'settings' ? 'Settings' : e.entity_type === 'group' ? `Group ${subject}` : subject;

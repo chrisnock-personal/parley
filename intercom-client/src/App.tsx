@@ -856,7 +856,7 @@ const STACK_MAX = 4;
 const isListenOnly = (b: Button) => b.target_group_mode === 'announce';
 const isListener = (b: Button) => isListenOnly(b) && !b.can_talk;
 const AUTOJOIN_RETRIES = 3;
-function GroupStrip({ button, state, actions, lineUp, participants, selfExt, recording, hasNew, onSeen, ra, onPttHeld, onToggleJoin, onToggleFavourite, onCollapse, autoJoined = false, hotkey = null, keyTalking = false }: {
+function GroupStrip({ button, state, actions, lineUp, participants, selfExt, recording, hasNew, onSeen, ra, onPttHeld, onToggleJoin, onToggleFavourite, onMute, onCollapse, autoJoined = false, hotkey = null, keyTalking = false }: {
   hotkey?: string | null; // its keyboard shortcut (issue #6)
   keyTalking?: boolean; // being talked to by a held key
   button: Button; state: SlotState; actions: SlotActions; lineUp: boolean; recording: boolean;
@@ -864,13 +864,27 @@ function GroupStrip({ button, state, actions, lineUp, participants, selfExt, rec
   hasNew: boolean; onSeen: (kind: keyof LatestIds, id: string) => void;
   ra: ReadAloudCtl; onPttHeld: (held: boolean) => void;
   onToggleFavourite: () => void;
+  onMute?: (extension: string, muted: boolean) => Promise<void>; // moderators only (issue #24)
   onCollapse?: () => void; // an unjoined group opened from its tile: shrink it back
   autoJoined?: boolean; // a listener brought in by a talker (listen-only groups)
 }) {
   const slot = lineSlot(button.target_group_dial_code!);
   const listener = isListener(button);
-  // Muted from the console (issue #9): the server blocks this person's audio.
-  const consoleMuted = (participants ?? []).some((p) => p.extension === selfExt && p.muted);
+  // Muted from the console/moderator (issue #9/#24): the server blocks this
+  // person's audio; mutedBy is the label to show in their notice.
+  const selfMuted = (participants ?? []).find((p) => p.extension === selfExt && p.muted);
+  const consoleMuted = !!selfMuted;
+  const muteNotice = selfMuted?.mutedBy ? `Muted by ${selfMuted.mutedBy}.` : 'The console has muted you in this group.';
+  const isModerator = !!button.can_moderate;
+  const [muteBusy, setMuteBusy] = useState<string | null>(null);
+  const [modError, setModError] = useState<string | null>(null);
+  const moderate = async (p: GroupParticipant) => {
+    if (!onMute) return;
+    setMuteBusy(p.extension); setModError(null);
+    try { await onMute(p.extension, !p.muted); }
+    catch (err) { setModError((err as Error).message); }
+    finally { setMuteBusy(null); }
+  };
   const joined = state.status !== 'idle';
   const live = state.status === 'connected';
   const [pttHeld, setPttHeld] = useState(false);
@@ -944,7 +958,7 @@ function GroupStrip({ button, state, actions, lineUp, participants, selfExt, rec
       {live && !listener && consoleMuted && (
         <div className="muted-banner" role="status">
           <Icon name="micOff" size={16} />
-          <span><b>The console has muted you in this group.</b> You can still hear everyone. You'll be able to talk again when they unmute you.</span>
+          <span><b>{muteNotice}</b> You can still hear everyone. You'll be able to talk again when they unmute you.</span>
         </div>
       )}
 
@@ -955,8 +969,8 @@ function GroupStrip({ button, state, actions, lineUp, participants, selfExt, rec
               <Icon name={state.listenMuted ? 'volumeOff' : 'volume'} /> {state.listenMuted ? 'Listen off' : 'Listening'}
             </button>
             {consoleMuted ? (
-              <button className="act-btn off" disabled title="The console has muted you in this group">
-                <Icon name="micOff" /> Muted by console
+              <button className="act-btn off" disabled title={muteNotice}>
+                <Icon name="micOff" /> {selfMuted?.mutedBy ? `Muted by ${selfMuted.mutedBy}` : 'Muted by console'}
               </button>
             ) : (
               <button className={`act-btn${state.muted && !pttHeld ? ' off' : ' on'}`} onClick={() => actions.setMuted(slot, !state.muted)}
@@ -1003,9 +1017,17 @@ function GroupStrip({ button, state, actions, lineUp, participants, selfExt, rec
               <div key={p.extension} className={`person-row${p.extension === selfExt ? ' self' : ''}${p.talking ? ' talking' : ''}${p.muted ? ' muted' : ''}`}>
                 <Avatar name={p.name} id={p.extension} size={26} talking={p.talking} openable />
                 <span className="person-name">{p.name}{p.extension === selfExt ? ' (you)' : ''}</span>
-                <span className="person-ext">{p.muted ? <><Icon name="micOff" size={12} /> muted</> : p.talking ? 'talking' : p.extension}</span>
+                <span className="person-ext" title={p.mutedBy ? `Muted by ${p.mutedBy}` : undefined}>
+                  {p.muted ? <><Icon name="micOff" size={12} /> muted</> : p.talking ? 'talking' : p.extension}
+                </span>
+                {isModerator && p.extension !== selfExt && onMute && (
+                  <button className={`moderator-mute${p.muted ? ' on' : ''}`} disabled={muteBusy === p.extension}
+                    title={p.muted ? `Unmute ${p.name}` : `Mute ${p.name}`}
+                    onClick={() => void moderate(p)}>{muteBusy === p.extension ? '…' : p.muted ? 'Unmute' : 'Mute'}</button>
+                )}
               </div>
             ))}
+          {modError && <div className="participants-error">{modError}</div>}
         </Section>
       )}
 
@@ -1945,6 +1967,7 @@ export default function App() {
                     onPttHeld={(held) => { const k = b.target_group_dial_code!; if (held) pttHeldSlots.current.add(k); else pttHeldSlots.current.delete(k); }}
                     onToggleJoin={() => joinOrLeave(b)}
                     onToggleFavourite={() => setFavourite(b, !b.favourite)}
+                    onMute={async (ext, muted) => { await api.setGroupMute(b.target_group_dial_code!, ext, muted); }}
                     onCollapse={state.status === 'idle' && !b.favourite ? () => setOpenGroup(b.target_group_dial_code!, false) : undefined}
                     autoJoined={autoJoined.current.has(b.target_group_dial_code!)}
                     hotkey={keyFor(`g:${b.target_group_dial_code}`)} keyTalking={keyTalking.has(b.target_group_dial_code!)} />

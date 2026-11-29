@@ -27,6 +27,7 @@ export const EXACT_COUNT_TABLES = new Set([
   'intercom_groups',
   'intercom_group_members',
   'intercom_group_mutes',
+  'intercom_group_bulk_mutes',
   'intercom_directory_users',
   'intercom_directory_user_buttons',
   'intercom_sessions',
