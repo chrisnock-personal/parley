@@ -10,7 +10,7 @@ import { getLiveStatus } from '../services/pbxCoreService';
 import { listLines } from '../services/transcriptService';
 import { latestIds, listMessages, postMessage } from '../services/chatService';
 import { buildClientPayload, getSnapshot, groupIdsOf, loadUserCtx, subscribeClient } from '../services/liveHub';
-import { moderatorCanUnmute, setGroupMute } from '../services/remoteMuteService';
+import { setGroupMute } from '../services/remoteMuteService';
 import { muteDeps } from '../services/muteDeps';
 import { openStream } from '../services/stream';
 import { findSummary, listSummaries, summarySourceLines } from '../services/summaryService';
@@ -91,11 +91,9 @@ router.post('/groups/:code/mute', requireIntercomClientAuth, async (req, res, ne
     if (!target) return res.status(404).json({ error: 'Not in this group right now' });
     const actor = `${u.name} (${u.extension})`;
     const label = `Moderator ${actor}`;
-    if (!muted && !await moderatorCanUnmute(muteDeps, {
-      groupId: button.target_group_id, extension: target.from, actorExtension: u.extension,
-    })) {
-      return res.status(403).json({ error: 'You can unmute only people you muted' });
-    }
+    // Any moderator of this group may lift a mute, including a Director's or
+    // another moderator's. A moderator's Mute still won't replace a mute
+    // someone else already set (setGroupMute's conflict-safe insert).
     const r = await setGroupMute(muteDeps, {
       groupId: button.target_group_id, group: req.params.code, extension: target.from,
       muted, by: label, onlyIfUnmuted: muted,
