@@ -23,6 +23,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY drachtio.conf.xml /etc/drachtio.conf.xml
 COPY entrypoint.sh /entrypoint.sh
+COPY sip-tls.sh /sip-tls.sh
 RUN chmod +x /entrypoint.sh
-EXPOSE 5063/udp 5063/tcp 8443/tcp 9022/tcp
+EXPOSE 5063/udp 5063/tcp 5061/tcp 8188/tcp 9022/tcp
 ENTRYPOINT ["/entrypoint.sh"]

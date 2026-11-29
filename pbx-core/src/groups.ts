@@ -23,7 +23,7 @@
 // mode can't be.
 
 import Srf from 'drachtio-srf';
-import { config } from './config';
+import { config, ownContactFor } from './config';
 import * as rtp from './rtpengine';
 import { sdpMode } from './sdpInspect';
 import { wireReinviteHandling } from './reinvite';
@@ -73,7 +73,7 @@ export function registerGroupIntercom(srf: Srf) {
       mediaUp = true;
 
       const { uas, uac } = await srf.createB2BUA(req, res, fsTarget, {
-        headers: { Contact: config.ownContact },
+        headers: { Contact: ownContactFor('udp') },
         localSdpB: sdpToFs,
         // FreeSWITCH's dialplan answers unconditionally (application="answer"
         // then "conference") -no auto-answer header needed on this leg.

@@ -5,13 +5,14 @@ export interface Binding {
   aor: string;          // e.g. sip:1001@intercom.lab
   contact: string;      // the endpoint's contact URI
   source: string;       // protocol/ip:port drachtio saw the REGISTER from
-  transport: string;    // 'ws' | 'wss' | 'udp' | 'tcp' -signalling only.
+  transport: string;    // 'ws' | 'wss' | 'udp' | 'tcp' | 'tls' -signalling only.
   // Media transport hint, captured from the REGISTER's X-Media-Mode header
-  // (defaults to 'plain'). Needed because rtpengine.ts's offer() has to know
+  // or, for a SIP/TLS registration, from the signalling transport itself
+  // ('sdes': issue #35). Needed because rtpengine.ts's offer() has to know
   // the CALLEE's media mode before the callee has sent any SDP back -a
   // caller's mode can be sniffed from their INVITE body (see sdpInspect.ts),
   // but there's no SDP to sniff for the leg you're about to generate.
-  mediaMode: 'plain' | 'webrtc';
+  mediaMode: 'plain' | 'webrtc' | 'sdes';
   expiresAt: number;    // epoch ms
 }
 

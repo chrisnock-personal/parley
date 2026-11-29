@@ -5,6 +5,7 @@
   "main": "dist/index.js",
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "test": "DRACHTIO_SECRET=test-secret-16chars INTERNAL_API_TOKEN=test-token-012345678901234567890123456789 PGPASSWORD=test-password-16 node --require ts-node/register --test test/*.test.ts && bash test/sip-tls.test.sh",
     "start": "node dist/index.js",
     "dev": "ts-node src/index.ts"
   },

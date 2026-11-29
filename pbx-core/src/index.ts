@@ -8,6 +8,7 @@ import { registerDirectIntercom } from './intercom';
 import { startAdminServer } from './admin';
 import { startMuteSync } from './mutes';
 import { requireDigestAuth } from './digestAuth';
+import { hasSecureMedia, isTlsTransport } from './sdpInspect';
 
 const srf = new Srf();
 
@@ -61,9 +62,12 @@ srf.on('error', (err: Error) => console.error('srf error:', err));
   const source = `${req.protocol}/${req.source_address}:${req.source_port}`;
   // Real browser intercom clients send this to flag a WebRTC (DTLS-SRTP/ICE) leg —
   // see registrar.ts's Binding.mediaMode for why this can't just be sniffed
-  // from SDP at call time. Anything that doesn't send it (every existing
-  // station) defaults to 'plain', fully backward-compatible.
-  const mediaMode = req.get('X-Media-Mode') === 'webrtc' ? 'webrtc' : 'plain';
+  // from SDP at call time. A SIP/TLS registration (#35) is SDES by policy:
+  // every TLS call must carry SRTP, so the callee's SDP can't be used to
+  // negotiate it away. Existing plain stations are unchanged.
+  const mediaMode = req.get('X-Media-Mode') === 'webrtc'
+    ? 'webrtc'
+    : isTlsTransport(req.protocol) ? 'sdes' : 'plain';
 
   upsert(
     { aor, contact: reg.contact[0].uri, source, transport, mediaMode },
@@ -97,6 +101,15 @@ srf.on('error', (err: Error) => console.error('srf error:', err));
   const fromUri = req.getParsedHeader('From').uri;
   if (extOf(fromUri).toLowerCase() !== authedExt) {
     res.send(403, 'From does not match authenticated caller');
+    return;
+  }
+  // #35: a SIP/TLS call must use SRTP. Reject an RTP-only SDP with 488 before
+  // either routing handler anchors it; rtpengine then terminates SDES at this
+  // edge and hands plain RTP to FreeSWITCH. Re-INVITEs are checked in
+  // reinvite.ts (they don't come through this initial-INVITE middleware).
+  if (isTlsTransport(req.protocol) && !hasSecureMedia(req.body)) {
+    console.warn(`rejecting SIP/TLS INVITE from ${authedExt}: SRTP is mandatory`);
+    res.send(488, 'SRTP required for SIP/TLS calls');
     return;
   }
   next();
