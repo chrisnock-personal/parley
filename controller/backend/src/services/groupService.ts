@@ -48,12 +48,15 @@ export async function listGroupsSummary(): Promise<(Group & { holder_count: numb
 }
 
 /** Who has a button for this group (so it's on their intercom client). */
-export interface GroupHolder { button_id: string; user_id: string; name: string; extension: string; can_talk: boolean }
+export interface GroupHolder {
+  button_id: string; user_id: string; name: string; extension: string;
+  can_talk: boolean; can_moderate: boolean; // issue #11 / issue #24
+}
 
 export async function listGroupHolders(groupId: string): Promise<GroupHolder[]> {
   await getGroup(groupId);
   const { rows } = await query<GroupHolder>(
-    `SELECT b.id AS button_id, u.id AS user_id, u.name, u.extension, b.can_talk
+    `SELECT b.id AS button_id, u.id AS user_id, u.name, u.extension, b.can_talk, b.can_moderate
        FROM intercom_directory_user_buttons b
        JOIN intercom_directory_users u ON u.id = b.directory_user_id
       WHERE b.target_group_id = $1
@@ -68,8 +71,21 @@ export async function setHolderCanTalk(groupId: string, buttonId: string, canTal
     `UPDATE intercom_directory_user_buttons b SET can_talk = $3
        FROM intercom_directory_users u
       WHERE b.id = $2 AND b.target_group_id = $1 AND u.id = b.directory_user_id
-      RETURNING b.id AS button_id, u.id AS user_id, u.name, u.extension, b.can_talk`,
+      RETURNING b.id AS button_id, u.id AS user_id, u.name, u.extension, b.can_talk, b.can_moderate`,
     [groupId, buttonId, canTalk]);
+  if (!row) throw createError('Not a holder of this group', 404);
+  return row;
+}
+
+/** Moderators can mute other members of this group from their own client
+ * (issue #24). Assignable only from the console, like can_talk. */
+export async function setHolderCanModerate(groupId: string, buttonId: string, canModerate: boolean): Promise<GroupHolder> {
+  const row = await queryOne<GroupHolder>(
+    `UPDATE intercom_directory_user_buttons b SET can_moderate = $3
+       FROM intercom_directory_users u
+      WHERE b.id = $2 AND b.target_group_id = $1 AND u.id = b.directory_user_id
+      RETURNING b.id AS button_id, u.id AS user_id, u.name, u.extension, b.can_talk, b.can_moderate`,
+    [groupId, buttonId, canModerate]);
   if (!row) throw createError('Not a holder of this group', 404);
   return row;
 }

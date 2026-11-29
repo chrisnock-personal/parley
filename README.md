@@ -156,6 +156,15 @@ groups and M mutes you everywhere. Keys show as keycaps on the cards, are
 changed in the profile menu's Keyboard section (saved per device), and
 never act while you're typing or with Ctrl/Alt/Cmd held.
 
+**Group moderators** (set on the console's Groups page) get a Mute/Unmute
+button beside each person in a joined group's Participants list. They can't
+mute themselves (their own mic controls stay theirs), and every change is
+audited. The muted person sees *Muted by the Director* for a console mute,
+or the moderator's name for a client mute, and Push To Talk is off until they
+are unmuted. A console "mute everyone but…" is undone from Live; Undo
+restores the mute state captured when the action started, so manual changes
+to those people while it is active are overwritten.
+
 **Microphone and speakers** are chosen per browser in the profile menu,
 with a live level bar and a test sound. A change applies at once, to calls
 already up as well (the microphone is swapped without renegotiating). If the
@@ -185,11 +194,16 @@ are greyed out with the reason.
   Talk is off. A mute stays if they leave and rejoin, and across a
   pbx-core restart, until someone unmutes them (saved in
   `intercom_group_mutes`; pbx-core loads them at start and every minute).
+  **Mute everyone but…**: in one action, mute every member of a group except
+  the people you tick, then **Undo bulk mute** to put the old mute state
+  back in one step (including people who were already muted). Audited.
 - **People**: everyone with a client login. Name, extension, login on/off,
   Record calls (admin only), their groups and ICM keys, password reset.
 - **Groups**: talk mode, Transcribe and Chat, how long its transcripts and
   chat are kept, who has the group (give it to several people in one
-  place) and who's in it now.
+  place) and who's in it now. Editors and admins can mark a member
+  **Moderator**: that person gets Mute/Unmute beside each name in their own
+  client's Participants list. The client can never grant this itself.
 - **Conversations**: search what's still kept of every group's transcripts
   and chat by group, person, time and words; export the results as text or
   CSV (audited); and read the shift summaries, or **Summarise now** for the

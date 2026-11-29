@@ -25,13 +25,23 @@ router.get('/:id/holders', async (req, res, next) => {
   try { res.json(await groups.listGroupHolders(req.params.id)); } catch (err) { next(err); }
 });
 
-// Listen-only groups: mark a holder as a talker (or back to a listener).
+// Per-button flags set on the console's group page: can_talk for listen-only
+// groups (issue #11), can_moderate for client-side mute controls (issue #24).
+// Both are editor/admin actions; a client can only use a flag it has been
+// given, never grant one.
 router.patch('/:id/holders/:buttonId', requireRole('admin', 'editor'), async (req, res, next) => {
   try {
-    const { can_talk } = req.body ?? {};
-    if (typeof can_talk !== 'boolean') return res.status(400).json({ error: 'can_talk must be true or false' });
-    const h = await groups.setHolderCanTalk(req.params.id, req.params.buttonId, can_talk);
-    await audit(req.user!.email, 'group', req.params.id, 'update', { holder: h.name, can_talk });
+    const { can_talk, can_moderate } = req.body ?? {};
+    if (can_talk === undefined && can_moderate === undefined) {
+      return res.status(400).json({ error: 'can_talk or can_moderate is required' });
+    }
+    if (can_talk !== undefined && typeof can_talk !== 'boolean') return res.status(400).json({ error: 'can_talk must be true or false' });
+    if (can_moderate !== undefined && typeof can_moderate !== 'boolean') return res.status(400).json({ error: 'can_moderate must be true or false' });
+    const h = can_moderate !== undefined
+      ? await groups.setHolderCanModerate(req.params.id, req.params.buttonId, can_moderate)
+      : await groups.setHolderCanTalk(req.params.id, req.params.buttonId, can_talk as boolean);
+    await audit(req.user!.email, 'group', req.params.id, 'update',
+      can_moderate !== undefined ? { holder: h.name, can_moderate } : { holder: h.name, can_talk });
     invalidateUsers();
     res.json(h);
   } catch (err) { next(err); }
