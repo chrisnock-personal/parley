@@ -27,7 +27,12 @@ export interface MuteDeps {
   transaction?: <T>(fn: (q: MuteQuery) => Promise<T>) => Promise<T>;
 }
 
-export interface GroupMuteParams { groupId: string; group: string; extension: string; muted: boolean; by: string }
+export interface GroupMuteParams {
+  groupId: string; group: string; extension: string; muted: boolean; by: string;
+  // Moderator mutes must not take over a mute someone else already set:
+  // otherwise "unmute only your own" could be bypassed in two clicks.
+  onlyIfUnmuted?: boolean;
+}
 
 const lower = (s: string) => s.toLowerCase();
 const inTx = <T>(deps: MuteDeps, fn: (q: MuteQuery) => Promise<T>): Promise<T> =>
@@ -37,7 +42,13 @@ const inTx = <T>(deps: MuteDeps, fn: (q: MuteQuery) => Promise<T>): Promise<T> =
  * muted person's client shows; the caller writes the real actor to the audit
  * log separately. */
 export async function setGroupMute(deps: MuteDeps, p: GroupMuteParams): Promise<{ applied: number }> {
-  if (p.muted) {
+  if (p.muted && p.onlyIfUnmuted) {
+    const { rows } = await deps.query<{ extension: string }>(
+      `INSERT INTO intercom_group_mutes (group_id, extension, muted_by) VALUES ($1, $2, $3)
+       ON CONFLICT (group_id, extension) DO NOTHING RETURNING extension`,
+      [p.groupId, p.extension, p.by]);
+    if (!rows.length) return { applied: 0 }; // keep the existing owner
+  } else if (p.muted) {
     await deps.query(
       `INSERT INTO intercom_group_mutes (group_id, extension, muted_by) VALUES ($1, $2, $3)
        ON CONFLICT (group_id, extension) DO UPDATE SET muted_by = EXCLUDED.muted_by, muted_at = now()`,
@@ -80,14 +91,17 @@ function savedOf(v: SavedMute[] | string): SavedMute[] {
 }
 
 /** A moderator may unmute only someone they muted themselves. A Director
- * mute or a bulk mute stays binding until the Director undoes it. */
+ * mute or a bulk mute stays binding until the Director undoes it. The label
+ * carries the moderator's display name, which can change, so ownership is
+ * matched on the extension in the `Moderator Name (ext)` suffix. */
 export async function moderatorCanUnmute(deps: MuteDeps, p: {
-  groupId: string; extension: string; label: string;
+  groupId: string; extension: string; actorExtension: string;
 }): Promise<boolean> {
   const { rows } = await deps.query<{ muted_by: string }>(
     `SELECT muted_by FROM intercom_group_mutes WHERE group_id = $1 AND extension = $2`,
     [p.groupId, p.extension]);
-  return rows[0]?.muted_by === p.label;
+  const owner = /^Moderator .* \(([^)]+)\)$/.exec(rows[0]?.muted_by ?? '');
+  return !!owner && owner[1].toLowerCase() === p.actorExtension.toLowerCase();
 }
 
 /** Mute every member of a group except the named people, saving a snapshot
@@ -98,11 +112,6 @@ export async function moderatorCanUnmute(deps: MuteDeps, p: {
 export async function applyBulkMute(deps: MuteDeps, p: {
   groupId: string; group: string; except: string[]; actor: string; by: string;
 }): Promise<{ targets: string[]; spared: string[]; saved: number; failed: string[] }> {
-  const active = await deps.query<{ group_id: string }>(
-    `SELECT group_id FROM intercom_group_bulk_mutes WHERE group_id = $1`, [p.groupId]);
-  if (active.rows.length) {
-    throw createError('Undo the current bulk mute before starting another', 409);
-  }
   const members = await loadMembers(deps, p.groupId, p.group);
   const plan = planBulkMute(members, p.except);
   if (plan.unknown.length) {
@@ -110,13 +119,16 @@ export async function applyBulkMute(deps: MuteDeps, p: {
   }
   const saved = JSON.stringify(plan.saved);
   await inTx(deps, async (q) => {
-    await q(
+    // The uniqueness check and the snapshot insert must be one statement:
+    // two bulk mutes clicked together can both pass an earlier SELECT.
+    const { rows: inserted } = await q<{ group_id: string }>(
       `INSERT INTO intercom_group_bulk_mutes (group_id, extensions, except_extensions, previous_mutes, muted_by)
        VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (group_id) DO UPDATE SET extensions = EXCLUDED.extensions,
-         except_extensions = EXCLUDED.except_extensions, previous_mutes = EXCLUDED.previous_mutes,
-         muted_by = EXCLUDED.muted_by, muted_at = now()`,
+       ON CONFLICT (group_id) DO NOTHING RETURNING group_id`,
       [p.groupId, plan.targets, plan.spared, saved, p.actor]);
+    if (!inserted.length) {
+      throw createError('Undo the current bulk mute before starting another', 409);
+    }
     await q(`DELETE FROM intercom_group_mutes WHERE group_id = $1 AND extension = ANY($2::text[])`, [p.groupId, plan.targets]);
     await q(
       `INSERT INTO intercom_group_mutes (group_id, extension, muted_by)
