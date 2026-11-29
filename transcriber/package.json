@@ -6,7 +6,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "test": "tsc -p tsconfig.json && node --test test/rtp.test.js"
+    "test": "tsc -p tsconfig.json && node --test test/*.test.js"
   },
   "dependencies": {
     "@evan/opus": "^1.0.3",

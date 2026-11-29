@@ -39,6 +39,32 @@ const MIN_AVG_LOGPROB = -0.8;
 
 interface WhisperSegment { text: string; no_speech_prob?: number; avg_logprob?: number }
 
+export interface WhisperVerdict {
+  text: string | null;
+  segments: WhisperSegment[];
+  decisions: { index: number; noSpeechProb: number; avgLogprob: number; kept: boolean; reason: string | null }[];
+  responseText: string | null;
+}
+
+function wordCount(text: string): number {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+/** Whisper's response -> the text we store. Exported so the multi-sentence
+ * regression test can exercise the real gate/join logic without a server. */
+export function whisperVerdict(body: { segments?: WhisperSegment[]; text?: string }, prompt: string): WhisperVerdict {
+  const segments = body.segments ?? [{ text: body.text ?? '' }];
+  const decisions = segments.map((s, index) => {
+    const noSpeechProb = s.no_speech_prob ?? 0;
+    const avgLogprob = s.avg_logprob ?? 0;
+    const reason = noSpeechProb >= MAX_NO_SPEECH_PROB ? 'no_speech_prob'
+      : avgLogprob <= MIN_AVG_LOGPROB ? 'avg_logprob' : null;
+    return { index, noSpeechProb, avgLogprob, kept: !reason, reason };
+  });
+  const keptText = segments.filter((_, i) => decisions[i].kept).map((s) => s.text).join(' ');
+  return { text: cleanWhisperText(keptText, prompt) || null, segments, decisions, responseText: body.text ?? null };
+}
+
 let queue: Promise<unknown> = Promise.resolve();
 let debugSeq = 0;
 
@@ -63,19 +89,30 @@ async function infer(speech: Int16Array, who: { extension: string; group: string
   if (config.prompt) form.append('prompt', config.prompt);
   // Size the encoder to the clip (CallRaven's audioCtxFor): much faster for
   // the short segments live talkback produces.
-  form.append('audio_ctx', String(Math.min(FULL_AUDIO_CTX, Math.ceil(seconds * 50) + 64)));
+  const audioCtx = Math.min(FULL_AUDIO_CTX, Math.ceil(seconds * 50) + 64);
+  form.append('audio_ctx', String(audioCtx));
   try {
     const res = await fetch(`${config.whisperUrl}/inference`, {
       method: 'POST', body: form, signal: AbortSignal.timeout(60_000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const body = await res.json() as { segments?: WhisperSegment[]; text?: string };
-    const segments = body.segments ?? [{ text: body.text ?? '' }];
-    const kept = segments.filter((s) =>
-      (s.no_speech_prob ?? 0) < MAX_NO_SPEECH_PROB && (s.avg_logprob ?? 0) > MIN_AVG_LOGPROB);
-    const text = cleanWhisperText(kept.map((s) => s.text).join(' '), config.prompt) || null;
-    debugDump(wav, seconds, segments, text, who);
-    return text;
+    const verdict = whisperVerdict(body, config.prompt);
+    const dropped = verdict.decisions.filter((d) => !d.kept);
+    // Issue #16: a line stored as only its first sentence used to leave no
+    // trace beyond the debug dump (which is off in production). Report how
+    // many segments whisper sent and which gate dropped what, without
+    // logging people's words. Never rewrite the response: a mismatch here
+    // is evidence to investigate, not something to paper over.
+    if (verdict.segments.length > 1 || dropped.length) {
+      const why = dropped.map((d) => `#${d.index + 1} ${d.reason} ${d.reason === 'no_speech_prob' ? d.noSpeechProb.toFixed(2) : d.avgLogprob.toFixed(2)}`);
+      console.log(`[whisper] ${seconds.toFixed(1)}s: ${verdict.segments.length} segment(s), ${verdict.segments.length - dropped.length} kept${why.length ? `, dropped ${why.join(', ')}` : ''}`);
+    }
+    if (verdict.responseText && wordCount(verdict.responseText) > wordCount(verdict.text ?? '') + 1) {
+      console.log(`[whisper] ${seconds.toFixed(1)}s: response.text has ${wordCount(verdict.responseText)} words but kept segments have ${wordCount(verdict.text ?? '')}; not reconciled (see #16)`);
+    }
+    debugDump(wav, seconds, verdict, who, audioCtx);
+    return verdict.text;
   } catch (err) {
     console.error(`[whisper] ${seconds.toFixed(1)}s segment failed: ${(err as Error).message}`);
     return null;
@@ -86,15 +123,17 @@ async function infer(speech: Int16Array, who: { extension: string; group: string
 // verdict (kept or dropped, and why), to trace an odd line back to the
 // sound that produced it. This records people's voices: limit it to one
 // test extension with TRANSCRIPT_DEBUG_EXT, and clear the directory after.
-function debugDump(wav: Buffer, seconds: number, segments: WhisperSegment[], kept: string | null,
-  who: { extension: string; group: string }) {
+function debugDump(wav: Buffer, seconds: number, verdict: WhisperVerdict,
+  who: { extension: string; group: string }, audioCtx: number) {
   if (!config.debugDir) return;
   if (config.debugExt && who.extension !== config.debugExt) return;
   try {
     fs.mkdirSync(config.debugDir, { recursive: true });
     const base = path.join(config.debugDir, `${Date.now()}-${debugSeq++}-${who.extension}-${who.group}`);
     fs.writeFileSync(`${base}.wav`, wav);
-    fs.writeFileSync(`${base}.json`, JSON.stringify({ ...who, seconds, kept, segments }, null, 2));
+    fs.writeFileSync(`${base}.json`, JSON.stringify({ ...who, seconds,
+      request: { audioCtx, leadSilenceMs: LEAD_SILENCE_MS, temperature: 0, responseFormat: 'verbose_json', prompt: config.prompt || null },
+      kept: verdict.text, decisions: verdict.decisions, segments: verdict.segments, responseText: verdict.responseText }, null, 2));
   } catch (err) {
     console.error('[whisper] debug dump failed:', (err as Error).message);
   }
