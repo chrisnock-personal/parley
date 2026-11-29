@@ -29,8 +29,8 @@ export interface MuteDeps {
 
 export interface GroupMuteParams {
   groupId: string; group: string; extension: string; muted: boolean; by: string;
-  // Moderator mutes must not take over a mute someone else already set:
-  // otherwise "unmute only your own" could be bypassed in two clicks.
+  // A moderator's Mute must not take over a mute someone else already set,
+  // even though any moderator may now unmute them.
   onlyIfUnmuted?: boolean;
 }
 
@@ -88,20 +88,6 @@ async function loadMembers(deps: MuteDeps, groupId: string, group: string): Prom
 
 function savedOf(v: SavedMute[] | string): SavedMute[] {
   return typeof v === 'string' ? JSON.parse(v) as SavedMute[] : v ?? [];
-}
-
-/** A moderator may unmute only someone they muted themselves. A Director
- * mute or a bulk mute stays binding until the Director undoes it. The label
- * carries the moderator's display name, which can change, so ownership is
- * matched on the extension in the `Moderator Name (ext)` suffix. */
-export async function moderatorCanUnmute(deps: MuteDeps, p: {
-  groupId: string; extension: string; actorExtension: string;
-}): Promise<boolean> {
-  const { rows } = await deps.query<{ muted_by: string }>(
-    `SELECT muted_by FROM intercom_group_mutes WHERE group_id = $1 AND extension = $2`,
-    [p.groupId, p.extension]);
-  const owner = /^Moderator .* \(([^)]+)\)$/.exec(rows[0]?.muted_by ?? '');
-  return !!owner && owner[1].toLowerCase() === p.actorExtension.toLowerCase();
 }
 
 /** Mute every member of a group except the named people, saving a snapshot

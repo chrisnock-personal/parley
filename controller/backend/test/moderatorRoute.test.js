@@ -138,17 +138,18 @@ test('a moderator cannot mute themselves or someone outside the group', async ()
   assert.deepEqual(audits, []);
 });
 
-test('a moderator cannot unmute a Director mute', async () => {
+test('a moderator can unmute a Director mute', async () => {
   canModerate = true;
   muteRows = [{ muted_by: 'the Director' }];
   setCalls.length = 0; audits.length = 0;
   const r = await post({ extension: '1002', muted: false });
-  assert.equal(r.status, 403);
-  assert.deepEqual(setCalls, []);
-  assert.deepEqual(audits, []);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { ok: true, applied: 1 });
+  assert.deepEqual(setCalls, [['floor-a', '1002', false, 'Moderator Alice (1001)']]);
+  assert.equal(audits.length, 1);
 });
 
-test('a moderator cannot take over a Director mute and then lift it', async () => {
+test('a moderator cannot take over a Director mute, but can still unmute them', async () => {
   canModerate = true;
   muteRows = [{ muted_by: 'the Director' }];
   setCalls.length = 0; audits.length = 0;
@@ -156,14 +157,15 @@ test('a moderator cannot take over a Director mute and then lift it', async () =
   assert.equal(m.status, 200);
   assert.deepEqual(m.body, { ok: true, applied: 0 });
   const u = await post({ extension: '1002', muted: false });
-  assert.equal(u.status, 403);
-  assert.deepEqual(setCalls, []);
-  assert.deepEqual(audits, []);
+  assert.equal(u.status, 200);
+  assert.deepEqual(setCalls, [['floor-a', '1002', false, 'Moderator Alice (1001)']]);
+  assert.equal(audits.length, 1);
+  assert.deepEqual(audits[0][4], { member: 'Bob', muted: false, moderator: 'Alice (1001)' });
 });
 
-test('a moderator can still unmute after changing their display name', async () => {
+test('a moderator can unmute someone another moderator muted', async () => {
   canModerate = true;
-  muteRows = [{ muted_by: 'Moderator Alice Renamed (1001)' }];
+  muteRows = [{ muted_by: 'Moderator Bob (1002)' }];
   setCalls.length = 0; audits.length = 0;
   const r = await post({ extension: '1002', muted: false });
   assert.equal(r.status, 200);
