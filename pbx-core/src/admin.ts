@@ -4,16 +4,17 @@
 // now. Deliberately does not touch SIP routing or persist anything; pbx-core
 // stays database-free exactly as before.
 
-import { createServer } from 'http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'http';
+import { createServer as createTlsServer } from 'https';
 import * as registrar from './registrar';
 import * as calls from './calls';
 import * as mutes from './mutes';
 import * as rtp from './rtpengine';
 import { config } from './config';
-import { hasBearer } from './internalAuth';
+import { hasBearer, internalTlsOptions } from './internalAuth';
 
 export function startAdminServer(port: number): void {
-  createServer((req, res) => {
+  const handler = (req: IncomingMessage, res: ServerResponse): void => {
     if (!hasBearer(req, config.admin.token)) {
       res.writeHead(401);
       res.end();
@@ -53,5 +54,9 @@ export function startAdminServer(port: number): void {
     }
     res.writeHead(404);
     res.end();
-  }).listen(port, config.admin.host, () => console.log(`admin HTTP listening on ${config.admin.host}:${port}`));
+  };
+  const tls = internalTlsOptions();
+  const server = tls ? createTlsServer(tls, handler) : createServer(handler);
+  server.listen(port, config.admin.host, () =>
+    console.log(`admin ${tls ? 'HTTPS' : 'HTTP'} listening on ${config.admin.host}:${port}`));
 }
