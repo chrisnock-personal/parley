@@ -59,6 +59,10 @@ services:
       ADMIN_EMAIL:      ${ADMIN_EMAIL:-admin@intercom.local}
       ADMIN_PASSWORD:   ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       CORS_ORIGIN:      ${CORS_ORIGIN:-}   # empty = same-origin only (see config.ts)
+      # Control API HTTPS enforcement (issue #8 review): default false. Set
+      # CONTROL_ALLOW_PLAIN_HTTP=true ONLY on a trusted LAN, together with the
+      # same flag on controller-frontend; control tokens then cross in clear.
+      CONTROL_ALLOW_PLAIN_HTTP: ${CONTROL_ALLOW_PLAIN_HTTP:-false}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
       PGHOST:           postgres
       PGPORT:           "5432"
@@ -166,6 +170,10 @@ services:
       # Host-side HTTPS port (must match the "<this>:443" mapping below) -for
       # nginx's redirect of non-localhost /intercom-client/ visits to HTTPS.
       HTTPS_PORT: "8445"
+      # Trusted-LAN opt-in (issue #8 review): true removes only the control
+      # API's HTTPS redirect in nginx. Must match the backend's flag, and
+      # means control tokens are sent in clear text on this LAN.
+      CONTROL_ALLOW_PLAIN_HTTP: ${CONTROL_ALLOW_PLAIN_HTTP:-false}
     volumes:
       - parley-tls-certs:/etc/nginx/tls
       # An admin's own certificate (Settings -> HTTPS certificate, #32);

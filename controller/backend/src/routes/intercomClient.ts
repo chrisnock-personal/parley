@@ -10,7 +10,10 @@ import { getLiveStatus } from '../services/pbxCoreService';
 import { listLines } from '../services/transcriptService';
 import { latestIds, listMessages, postMessage } from '../services/chatService';
 import { buildClientPayload, getSnapshot, groupIdsOf, loadUserCtx, subscribeClient } from '../services/liveHub';
+// #61 lets any moderator unmute, so moderatorCanUnmute is gone; keep the
+// control-event subscription from this branch alongside the new mute rule.
 import { setGroupMute } from '../services/remoteMuteService';
+import { subscribeControl } from '../services/controlCommands';
 import { muteDeps } from '../services/muteDeps';
 import { openStream } from '../services/stream';
 import { findSummary, listSummaries, summarySourceLines } from '../services/summaryService';
@@ -132,7 +135,13 @@ router.get('/groups/participants', requireIntercomClientAuth, async (req, res, n
 // live hub. The client falls back to polling the route above if this drops.
 router.get('/stream', requireIntercomClientAuth, (req, res) => {
   const u = req.intercomClientUser!;
-  openStream(req, res, (send) => subscribeClient(u.id, u.extension, send), {
+  openStream(req, res, (send) => {
+    const offLive = subscribeClient(u.id, u.extension, send);
+    // Control buttons (issue #8) publish on this same authenticated stream;
+    // named events let the client keep them apart from live updates.
+    const offControl = subscribeControl(u.id, (command) => send(JSON.stringify(command), 'control'));
+    return () => { offLive(); offControl(); };
+  }, {
     exp: (u as unknown as { exp?: number }).exp,
     stillAllowed: async () => { try { return (await getDirectoryUser(u.id)).enabled; } catch { return false; } },
   });

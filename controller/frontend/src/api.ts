@@ -155,6 +155,23 @@ export interface ContainerLogs {
   service: string;
 }
 
+// External control clients (issue #8): Companion/Stream Deck tokens. The
+// secret is returned only by issueControlClient(), never by list.
+export interface ControlClient {
+  id: string;
+  name: string;
+  directory_user_id: string;
+  extension: string;
+  scopes: string[];
+  allowed_groups: string[];
+  allowed_presets: string[];
+  created_by: string;
+  created_at: string;
+  expires_at: string;
+  revoked_at: string | null;
+  last_used_at: string | null;
+}
+
 export interface BackupInfo {
   db_size: string;
   counts: { endpoints: number; groups: number; directory_users: number; sessions: number; audit_log: number };
@@ -388,6 +405,19 @@ export const api = {
       body: sqlText,
     });
   },
+  listControlClients() { return req<ControlClient[]>('/admin/control-clients'); },
+  issueControlClient(body: {
+    name: string; directoryUserId: string; scopes: string[];
+    allowedGroups: string[]; allowedPresets: string[]; days?: number;
+  }) {
+    return req<{ client: ControlClient; token: string }>('/admin/control-clients', {
+      method: 'POST', body: JSON.stringify(body),
+    });
+  },
+  revokeControlClient(id: string) {
+    return req<{ ok: boolean }>(`/admin/control-clients/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
+
   getBackupInfo() { return req<BackupInfo>('/admin/backup/info'); },
   getDbStats() { return req<DbStats>('/admin/db/stats'); },
   runVacuum() { return req<{ ok: boolean; message: string }>('/admin/db/vacuum', { method: 'POST' }); },

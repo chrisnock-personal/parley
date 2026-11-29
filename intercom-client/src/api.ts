@@ -172,9 +172,10 @@ export const api = {
     });
   },
   /** The same view pushed whenever it changes (issue #12). */
-  liveStream(onData: (s: LiveState) => void, signal: AbortSignal): Promise<void> {
+  liveStream(onData: (s: LiveState) => void, signal: AbortSignal,
+    onEvent?: (event: string, data: unknown) => void): Promise<void> {
     if (!token) return Promise.reject(new Error('not logged in'));
-    return readStream<LiveState>(`${BASE}/stream`, token, onData, signal);
+    return readStream<LiveState>(`${BASE}/stream`, token, onData, signal, onEvent);
   },
 
   reportCallEvent(evt: {

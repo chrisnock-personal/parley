@@ -101,6 +101,15 @@ cp "$CA_CERT" /usr/share/nginx/ca.crt
 # HTTPS_PORT is the HOST-side TLS port, for the plain-HTTP server's
 # non-localhost redirect of /intercom-client/ (see nginx.conf).
 : "${HTTPS_PORT:?HTTPS_PORT must be set -the host port mapped to this container's 443}"
+# Issue #8 / review: /api/control/v1/ stays behind the HTTPS redirect unless
+# explicitly enabled for a trusted LAN. CONTROL_ALLOW_PLAIN_HTTP=true here AND
+# in controller-backend. With it on, a control token crosses the LAN in clear
+# text; say so at startup so nobody mistakes this for a safe default.
+CONTROL_HTTP_FLAG=0
+if [ "${CONTROL_ALLOW_PLAIN_HTTP:-false}" = "true" ]; then
+  echo "[control] WARNING: plain HTTP enabled for /api/control/v1/ -trusted LAN only; tokens travel in the clear"
+  CONTROL_HTTP_FLAG=1
+fi
 # nginx re-resolves controller-backend per request (see nginx.conf) through
 # the container's own DNS server. nginx's resolver ignores resolv.conf's
 # search list, so under podman the name needs its dns.podman domain.
@@ -110,6 +119,7 @@ BACKEND_HOST=controller-backend
 grep -q '^search.*dns\.podman' /etc/resolv.conf && BACKEND_HOST=controller-backend.dns.podman
 sed -e "s/__PBX_HOST__/${PBX_HOST}/g" -e "s/__HTTPS_PORT__/${HTTPS_PORT}/g" \
   -e "s/__RESOLVER__/${RESOLVER}/g" -e "s/__BACKEND_HOST__/${BACKEND_HOST}/g" \
+  -e "s/__CONTROL_PLAIN_HTTP__/${CONTROL_HTTP_FLAG}/g" \
   /etc/nginx/default.conf.template > /etc/nginx/conf.d/default.conf
 
 # Which certificate nginx serves (#32): an admin's own, uploaded in

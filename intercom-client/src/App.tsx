@@ -7,6 +7,8 @@ import { markSvg, PRODUCT_NAME } from '../../brand/mark';
 import { TTS_AVAILABLE, ReadAloudPrefs, loadPrefs, savePrefs, primeSpeech, speakNow, useReadAloud, useVoices } from './readAloud';
 import { CallManager, SlotId, SlotState, SlotStates, ICM_SLOT, lineSlot, idleSlot, CallEventPayload } from './calls';
 import { Preset, loadPresets, presetPlan, savePresets } from './presets';
+import { ControlCommand, parseControlCommand } from './controlCommands';
+import { ControlPttHold, ControlTalkingNotice } from './controlPtt';
 import { PresetsSettings } from './presetsPanel';
 import { FeedDuckSettings, loadFeedDuck, saveFeedDuck } from './feedsPanel';
 
@@ -857,9 +859,10 @@ const STACK_MAX = 4;
 const isListenOnly = (b: Button) => b.target_group_mode === 'announce';
 const isListener = (b: Button) => isListenOnly(b) && !b.can_talk;
 const AUTOJOIN_RETRIES = 3;
-function GroupStrip({ button, state, actions, lineUp, participants, selfExt, recording, hasNew, onSeen, ra, onPttHeld, onToggleJoin, onToggleFavourite, onMute, onCollapse, autoJoined = false, hotkey = null, keyTalking = false }: {
+function GroupStrip({ button, state, actions, lineUp, participants, selfExt, recording, hasNew, onSeen, ra, onPttHeld, onToggleJoin, onToggleFavourite, onMute, onCollapse, autoJoined = false, hotkey = null, keyTalking = false, controlTalkSeconds = null }: {
   hotkey?: string | null; // its keyboard shortcut (issue #6)
   keyTalking?: boolean; // being talked to by a held key
+  controlTalkSeconds?: number | null; // control-panel PTT hold, seconds left
   button: Button; state: SlotState; actions: SlotActions; lineUp: boolean; recording: boolean;
   participants: GroupParticipant[] | undefined; selfExt: string; onToggleJoin: () => void;
   hasNew: boolean; onSeen: (kind: keyof LatestIds, id: string) => void;
@@ -960,6 +963,13 @@ function GroupStrip({ button, state, actions, lineUp, participants, selfExt, rec
         <div className="muted-banner" role="status">
           <Icon name="micOff" size={16} />
           <span><b>{muteNotice}</b> You can still hear everyone. You'll be able to talk again when they unmute you.</span>
+        </div>
+      )}
+
+      {controlTalkSeconds != null && (
+        <div className="control-talk-banner" aria-live="assertive">
+          <Icon name="mic" size={16} />
+          <ControlTalkingNotice secondsLeft={controlTalkSeconds} />
         </div>
       )}
 
@@ -1332,6 +1342,50 @@ export default function App() {
   const [autoJoinTick, setAutoJoinTick] = useState(0);
   const setRaPrefs = (p: ReadAloudPrefs) => { setRaPrefsState(p); savePrefs(p); };
   const pttHeldSlots = useRef(new Set<string>());
+  // Control-panel PTT is bounded (review of issue #8): a lost `up` must not
+  // leave a hot mic. keyTalkRef points at the current keyTalk closure so the
+  // timer's expiry can release through exactly the same path as a key release.
+  const keyTalkRef = useRef<(codes: string[], on: boolean) => void>(() => {});
+  const [controlTalking, setControlTalking] = useState<Set<string>>(() => new Set());
+  const controlHoldRef = useRef<ControlPttHold | null>(null);
+  if (!controlHoldRef.current) {
+    controlHoldRef.current = new ControlPttHold({
+      onExpire: (code) => {
+        keyTalkRef.current([code], false);
+        setControlTalking((prev) => { const next = new Set(prev); next.delete(code); return next; });
+      },
+    });
+  }
+  const [controlTick, setControlTick] = useState(0);
+  useEffect(() => {
+    if (!controlTalking.size) return;
+    const t = window.setInterval(() => setControlTick((n) => n + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [controlTalking.size]);
+  const releaseControlPtt = (code: string) => {
+    if (!controlHoldRef.current?.up(code)) return;
+    keyTalkRef.current([code], false);
+    setControlTalking((prev) => { const next = new Set(prev); next.delete(code); return next; });
+  };
+  const releaseAllControlPtt = () => {
+    const codes = controlHoldRef.current?.releaseAll() ?? [];
+    for (const code of codes) keyTalkRef.current([code], false);
+    if (codes.length) setControlTalking(new Set());
+  };
+  // controlTick only forces a re-render so the visible countdown advances.
+  const controlSecondsFor = (code: string): number | null => {
+    void controlTick;
+    return controlTalking.has(code) ? controlHoldRef.current!.secondsLeft(code) : null;
+  };
+  // A reload/navigate away must not leave the timer running or the mic open.
+  useEffect(() => () => {
+    for (const code of controlHoldRef.current?.releaseAll() ?? []) keyTalkRef.current([code], false);
+  }, []);
+  // External control (issue #8): the stream handler is installed above the
+  // call helpers, so it calls this ref once they exist. Ids seen this page
+  // are never run twice (two tabs, or a command replayed on reconnect).
+  const controlHandlerRef = useRef<(cmd: ControlCommand) => void>(() => {});
+  const handledCommands = useRef(new Set<string>());
   // Keyboard shortcuts (issue #6): this device's changes to the default keys,
   // which groups are being talked to by a held key (for the cards' "Talking…"),
   // and the latest of everything the key handler needs, set on each render.
@@ -1428,7 +1482,15 @@ export default function App() {
       let delay = 1000;
       while (!stopped) {
         try {
-          await api.liveStream((r) => { streaming = true; delay = 1000; apply(r); }, abort.signal);
+          await api.liveStream((r) => { streaming = true; delay = 1000; apply(r); }, abort.signal,
+            (event, data) => {
+              if (event !== 'control') return;
+              const cmd = parseControlCommand(data);
+              if (!cmd || handledCommands.current.has(cmd.id)) return;
+              handledCommands.current.add(cmd.id);
+              if (handledCommands.current.size > 200) handledCommands.current.clear();
+              controlHandlerRef.current(cmd);
+            });
         } catch { /* fall back to polling below */ }
         streaming = false;
         if (stopped) return;
@@ -1739,9 +1801,15 @@ export default function App() {
     }
     setKeyTalking((prev) => { const n = new Set(prev); for (const c of codes) { if (on) n.add(c); else n.delete(c); } return n; });
   };
+  keyTalkRef.current = keyTalk;
   hotkeyCtx.current = {
     rows: hkRows,
-    releaseAll: () => { if (keyTalking.size) keyTalk([...keyTalking], false); },
+    // Window blur releases both kinds of hold: a keyboard key and a control
+    // button can be held at the same time, and neither may outlive the focus.
+    releaseAll: () => {
+      if (keyTalking.size) keyTalk([...keyTalking], false);
+      releaseAllControlPtt();
+    },
     onKey: (code, down, shift) => {
       const row = hkRows.find((r) => r.key === code);
       if (!row) return false;
@@ -1847,6 +1915,43 @@ export default function App() {
       if (!b) continue;
       autoJoined.current.delete(code); // joined by hand: stays until left by hand
       dialGroup(b);
+    }
+  };
+  // The four shapes an external button can send (issue #8). Every one goes
+  // through the same client-side paths as a click: no server-side calling,
+  // no mute changes, and a command for a group/preset this browser doesn't
+  // have is simply ignored. The stream only carries ids from the token's
+  // server-side allow-list.
+  controlHandlerRef.current = (cmd) => {
+    if (cmd.kind === 'preset_trigger') {
+      const p = presets.find((x) => x.name === cmd.name);
+      if (p && lineUp) applyPreset(p);
+      return;
+    }
+    const b = groupButtons.find((x) => x.target_group_dial_code === cmd.code);
+    if (!b) return;
+    if (cmd.kind === 'group_join') {
+      if (lineUp && !isJoined(b)) joinOrLeave(b);
+    } else if (cmd.kind === 'group_leave') {
+      if (isJoined(b)) joinOrLeave(b);
+    } else if (cmd.kind === 'ptt') {
+      // Same rule as the keyboard: only open a mic that is muted and
+      // allowed to talk; a release closes only a press we opened. Unlike a
+      // keyboard key, a control button can vanish or lose its network, so
+      // every held press carries a 45 s deadline and a fresh `down` refreshes
+      // it. The visible card state follows the hold, not the raw command.
+      if (cmd.held) {
+        if (lineUp && canTalkIn(b) && slotStates[lineSlot(cmd.code)]?.muted) {
+          const hold = controlHoldRef.current!;
+          if (!hold.isHeld(cmd.code)) {
+            keyTalk([cmd.code], true);
+            setControlTalking((prev) => new Set(prev).add(cmd.code));
+          }
+          hold.down(cmd.code);
+        }
+      } else {
+        releaseControlPtt(cmd.code);
+      }
     }
   };
   // Feed ducking follows the device choice for every group on the buttons (issue #10).
@@ -1986,7 +2091,8 @@ export default function App() {
                     onMute={async (ext, muted) => { await api.setGroupMute(b.target_group_dial_code!, ext, muted); }}
                     onCollapse={state.status === 'idle' && !b.favourite ? () => setOpenGroup(b.target_group_dial_code!, false) : undefined}
                     autoJoined={autoJoined.current.has(b.target_group_dial_code!)}
-                    hotkey={keyFor(`g:${b.target_group_dial_code}`)} keyTalking={keyTalking.has(b.target_group_dial_code!)} />
+                    hotkey={keyFor(`g:${b.target_group_dial_code}`)} keyTalking={keyTalking.has(b.target_group_dial_code!)}
+                    controlTalkSeconds={controlSecondsFor(b.target_group_dial_code!)} />
                 );
               })}
             </div>

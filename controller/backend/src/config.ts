@@ -25,6 +25,13 @@ const config = {
   // reach the API same-origin through nginx. '*' is refused (index.ts).
   corsOrigin: process.env.CORS_ORIGIN || '',
 
+  // Issue #8 / review: the control API refuses plain HTTP by default. Only
+  // set CONTROL_ALLOW_PLAIN_HTTP=true for a trusted LAN whose button boxes
+  // cannot use HTTPS; the bearer token then crosses that LAN in clear text.
+  // nginx needs the same flag (controller/frontend/entrypoint.sh) to stop
+  // redirecting /api/control/v1/ to HTTPS.
+  controlAllowPlainHttp: process.env.CONTROL_ALLOW_PLAIN_HTTP === 'true',
+
   // PostgreSQL
   pgHost:     process.env.PGHOST || '127.0.0.1',
   pgPort:     parseInt(process.env.PGPORT || '5432', 10),
