@@ -8,10 +8,13 @@
 //   GET /logs/<service>?lines=N   Authorization: Bearer $INTERNAL_API_TOKEN
 // It builds the podman request itself from a fixed list, so nothing a caller
 // sends can reach any other part of the podman API (inspect, env, exec...).
-// No dependencies; not published on any host port.
+// No dependencies; not published on any host port. Serves HTTPS when
+// LOG_READER_TLS_CERT and LOG_READER_TLS_KEY are set (see tls.js).
 'use strict';
 const http = require('http');
+const https = require('https');
 const crypto = require('crypto');
+const { tlsOptions } = require('./tls');
 
 const PORT = Number(process.env.PORT || 9300);
 const SOCKET = process.env.PODMAN_SOCKET_PATH || '/run/podman/podman.sock';
@@ -39,7 +42,7 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-http.createServer((req, res) => {
+const handler = (req, res) => {
   if (!authorised(req)) return send(res, 401, { error: 'Unauthorised' });
   const url = new URL(req.url, 'http://x');
   const m = /^\/logs\/([a-z-]+)$/.exec(url.pathname);
@@ -58,4 +61,7 @@ http.createServer((req, res) => {
   up.on('timeout', () => up.destroy(new Error('podman socket timed out')));
   up.on('error', (e) => { if (!res.headersSent) send(res, 502, { error: e.message }); else res.destroy(); });
   up.end();
-}).listen(PORT, () => console.log(`log-reader on :${PORT}, ${Object.keys(CONTAINERS).length} containers`));
+};
+const tls = tlsOptions();
+(tls ? https.createServer(tls, handler) : http.createServer(handler)).listen(PORT, () =>
+  console.log(`log-reader on :${PORT}${tls ? ' (HTTPS)' : ''}, ${Object.keys(CONTAINERS).length} containers`));
