@@ -16,11 +16,16 @@ export interface StreamAuth {
   stillAllowed: () => Promise<boolean>;
 }
 
+/** `event` is optional: live updates are unnamed `data:` events, while
+ * control commands (issue #8) use `event: control` so a browser can route
+ * them separately without parsing every live payload as a command. */
+export type Send = (json: string, event?: string) => void;
+
 // A stream outlives the one check made when it opens, so it re-checks
 // (issue #20): it ends when the token expires, and when stillAllowed() says
 // the user has been disabled or removed. The client then falls back to the
 // REST route, which applies its own check.
-export async function openStream(req: Request, res: Response, subscribe: (send: (json: string) => void) => () => void, auth: StreamAuth) {
+export async function openStream(req: Request, res: Response, subscribe: (send: Send) => () => void, auth: StreamAuth) {
   // Checked when it opens too, or a disabled user's client would just
   // reconnect (its token is still valid) and be cut off a minute later, over and over.
   if (!(await auth.stillAllowed().catch(() => false))) { res.status(401).json({ error: 'Session no longer valid' }); return; }
@@ -31,7 +36,10 @@ export async function openStream(req: Request, res: Response, subscribe: (send: 
     Connection: 'keep-alive',
   });
   res.write(': connected\n\n');
-  const unsubscribe = subscribe((json) => { res.write(`data: ${json}\n\n`); });
+  const unsubscribe = subscribe((json, event) => {
+    if (event) res.write(`event: ${event}\n`);
+    res.write(`data: ${json}\n\n`);
+  });
   const heartbeat = setInterval(() => res.write(': hb\n\n'), HEARTBEAT_MS);
   let ended = false;
   const end = () => { if (!ended) { ended = true; res.end(); } };

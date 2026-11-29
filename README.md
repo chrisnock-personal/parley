@@ -31,7 +31,8 @@ live in a sister project, **Open Turret** (`chrisnock-personal/open-turret`).
 ## Contents
 - [Features](#features): [talk groups](#talk-groups), [direct intercom](#direct-intercom),
   [conversation](#conversation-transcripts-chat-read-aloud), [recording](#recording-sip-rec),
-  [devices and themes](#devices-and-themes), [admin console](#admin-console)
+  [devices and themes](#devices-and-themes), [admin console](#admin-console),
+  [external control](#external-control-companion--stream-deck)
 - [Architecture](#architecture)
 - [Run it](#run-it-podman-compose), [TLS](#tls), [setting up a client](#setting-up-an-intercom-client)
 - [Repo layout](#repo-layout), [notes](#notes--knobs), [roadmap](#roadmap), [license](#license)
@@ -251,6 +252,62 @@ The screenshots come from the demo crew (see [Demo data](#demo-data)),
 with four scripted crew members talking and recording going to CallNest,
 a SIP-REC recorder from another of my projects.
 
+### External control (Companion / Stream Deck)
+
+An admin can issue a **named control token** under **Settings → External
+control**. It belongs to one desk user, has only the actions and groups/preset
+names ticked there, expires after 90 days by default, and can be revoked at
+any time. The token is shown once; Companion's HTTP Request action config
+holds it, so treat that config as a secret. Control tokens are *not* console
+logins, and console sessions do not work on the control API.
+
+Buttons may only **join a group**, **leave a group**, **apply a named preset**
+already saved in that browser, or **push to talk** (press and release).
+There is no remote mute/unmute, bulk mute, membership change, call placement
+or free-form payload: every code/name comes from the token's server-side
+allow-list. The backend queues a small command on that user's existing
+intercom-client SSE stream; the browser's own SIP/WebRTC code does the work,
+so the desk client must be logged in and its stream connected. Each call is
+audited (client id, action, result, never the token) and limited to ten
+requests per client per second; refused attempts are capped at five per IP
+per minute, after which they are rejected before any database lookup or audit
+row.
+
+**Push to talk has a dead-man's switch.** A control-initiated `ptt/down` opens
+the mic for at most **45 seconds**. Fresh `down` requests act as keep-alives and
+restart that window; a lost `up` (Companion crash, button box reboot, network
+drop) therefore cannot leave the desk hot-mic'd for ever. While a control hold
+is active the group card shows a prominent **"Talking via control panel"**
+banner with the seconds remaining, and releasing with `ptt/up` (or a window
+blur) closes it. Keyboard/pointer PTT on the desk is unaffected.
+
+Example Companion **Generic HTTP Request** action (URL-encoded preset names):
+
+```
+POST http://<parley-host>:8445/api/control/v1/groups/floor-a/join
+POST http://<parley-host>:8445/api/control/v1/groups/floor-a/leave
+POST http://<parley-host>:8445/api/control/v1/groups/floor-a/ptt/down
+POST http://<parley-host>:8445/api/control/v1/groups/floor-a/ptt/up
+POST http://<parley-host>:8445/api/control/v1/presets/Desk%20Show/trigger
+Authorization: Bearer pc_<id>.<secret>
+```
+
+The controller itself is published only on `127.0.0.1:3100`; nginx passes
+only `/api/control/v1/*` from the LAN. **Use HTTPS**: `https://<parley-host>:8445/...`
+(default; a self-signed local CA is installed as described under [TLS](#tls)).
+Plain HTTP `:8080` redirects the control API to HTTPS by default, and the
+backend also refuses any control command without an HTTPS `X-Forwarded-Proto`,
+so a token cannot be sniffed off the LAN by mistake.
+
+If a button box cannot do HTTPS, set `CONTROL_ALLOW_PLAIN_HTTP=true` in `.env`
+so BOTH nginx (stops redirecting this one prefix) and the backend (accepts
+plain HTTP) allow it. This is a **trusted-LAN-only opt-in**: the bearer token
+then travels in clear text and anyone who captures it can hot-mic that desk.
+Never expose `:8080` to the internet or enable the flag on an untrusted
+network. Do not forward this prefix from the internet either way. Companion's
+own REST API and Remote Access can stay off -it only needs an outgoing HTTP
+Request action.
+
 ## Architecture
 ```
 intercom-client (browser: getUserMedia/RTCPeerConnection, wss:// via nginx /ws)
@@ -383,7 +440,10 @@ CA signs the server certificate nginx presents. Both are kept in a volume,
 so they survive redeploys. HTTPS is on `:8445` (see `docker-compose.yml`).
 Plain HTTP (`:8080`) serves `localhost` and `/ca.crt` only; any other visit
 redirects to HTTPS, so passwords never cross the LAN in clear text and the
-browser allows the microphone (it needs a secure context).
+browser allows the microphone (it needs a secure context). The one opt-in
+exception is `CONTROL_ALLOW_PLAIN_HTTP=true` for Companion boxes on a trusted
+LAN (see [External control](#external-control-companion--stream-deck)); it
+never exempts console or client pages.
 Nothing else needs configuring beyond `RTPENGINE_PUBLIC_IP` in `.env`, which
 is used as the certificate's IP entry. The client's SIP/WS signaling is
 proxied through the same nginx at `/ws`.
