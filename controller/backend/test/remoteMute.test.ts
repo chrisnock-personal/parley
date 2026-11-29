@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { planBulkMute, undoEntries } from '../src/services/mutePlan';
 import {
-  applyBulkMute, setGroupMute, undoBulkMute,
+  applyBulkMute, moderatorCanUnmute, setGroupMute, undoBulkMute,
   type MuteDeps, type MuteQuery,
 } from '../src/services/remoteMuteService';
 
@@ -62,6 +62,38 @@ test('one person writes the DB record first, then calls pbx-core with the displa
   assert.deepEqual(setCalls, [{ group: 'floor-a', extension: '1002', muted: true, by: 'the Director' }]);
 });
 
+test('a moderator mute does not take over someone else\'s mute', async () => {
+  const { deps, calls, setCalls } = fakeDeps(() => ({ rows: [] }));
+  const out = await setGroupMute(deps, {
+    groupId: 'g1', group: 'floor-a', extension: '1002', muted: true,
+    by: 'Moderator Alice (1001)', onlyIfUnmuted: true,
+  });
+  assert.deepEqual(out, { applied: 0 });
+  assert.match(calls[0].sql, /ON CONFLICT \(group_id, extension\) DO NOTHING RETURNING extension/);
+  assert.deepEqual(setCalls, []);
+});
+
+test('a moderator mute does call pbx-core when nobody had muted the target', async () => {
+  const { deps, setCalls } = fakeDeps(() => ({ rows: [{ extension: '1002' }] }));
+  const out = await setGroupMute(deps, {
+    groupId: 'g1', group: 'floor-a', extension: '1002', muted: true,
+    by: 'Moderator Alice (1001)', onlyIfUnmuted: true,
+  });
+  assert.deepEqual(out, { applied: 1 });
+  assert.deepEqual(setCalls, [{ group: 'floor-a', extension: '1002', muted: true, by: 'Moderator Alice (1001)' }]);
+});
+
+test('unmute ownership survives a moderator rename but rejects a Director label', async () => {
+  const { deps } = fakeDeps(() => ({ rows: [{ muted_by: 'Moderator A. Changed (1001)' }] }));
+  assert.equal(await moderatorCanUnmute(deps, {
+    groupId: 'g1', extension: '1002', actorExtension: '1001',
+  }), true);
+  const { deps: directorDeps } = fakeDeps(() => ({ rows: [{ muted_by: 'the Director' }] }));
+  assert.equal(await moderatorCanUnmute(directorDeps, {
+    groupId: 'g1', extension: '1002', actorExtension: '1001',
+  }), false);
+});
+
 test('mute everyone but… saves a snapshot in the same transaction as the mutes', async () => {
   const mutedAt = new Date('2026-11-29T09:00:00.000Z');
   const { deps, calls, setCalls } = fakeDeps((sql) => {
@@ -74,6 +106,9 @@ test('mute everyone but… saves a snapshot in the same transaction as the mutes
     }
     if (sql.includes('FROM intercom_group_mutes WHERE group_id')) {
       return { rows: [{ extension: '1002', muted_by: 'Moderator Bob', muted_at: mutedAt }] };
+    }
+    if (sql.includes('INSERT INTO intercom_group_bulk_mutes')) {
+      return { rows: [{ group_id: 'g1' }], rowCount: 1 };
     }
     return { rows: [], rowCount: 1 };
   });
@@ -98,12 +133,7 @@ test('mute everyone but… saves a snapshot in the same transaction as the mutes
 });
 
 test('a second bulk mute is refused while the first can still be undone', async () => {
-  const { deps, setCalls } = fakeDeps((sql) => {
-    if (sql.includes('FROM intercom_group_bulk_mutes WHERE group_id')) {
-      return { rows: [{ group_id: 'g1' }] };
-    }
-    return { rows: [], rowCount: 1 };
-  });
+  const { deps, calls, setCalls } = fakeDeps(() => ({ rows: [], rowCount: 1 }));
   await assert.rejects(
     () => applyBulkMute(deps, {
       groupId: 'g1', group: 'floor-a', except: ['1001'], actor: 'director@example.test', by: 'the Director',
@@ -111,6 +141,8 @@ test('a second bulk mute is refused while the first can still be undone', async 
     /Undo the current bulk mute/,
   );
   assert.deepEqual(setCalls, []);
+  assert.ok(!calls.some((c) => c.sql.includes('INSERT INTO intercom_group_mutes')),
+    'the losing request does not overwrite any mutes');
 });
 
 test('undo restores the saved mute and unmutes targets that were clear before', async () => {
