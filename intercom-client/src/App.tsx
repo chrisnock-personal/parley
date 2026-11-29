@@ -7,6 +7,7 @@ import { markSvg, PRODUCT_NAME } from '../../brand/mark';
 import { TTS_AVAILABLE, ReadAloudPrefs, loadPrefs, savePrefs, primeSpeech, speakNow, useReadAloud, useVoices } from './readAloud';
 import { CallManager, SlotId, SlotState, SlotStates, ICM_SLOT, lineSlot, idleSlot, CallEventPayload } from './calls';
 import { Preset, loadPresets, presetPlan, savePresets } from './presets';
+import { ControlCommand, parseControlCommand } from './controlCommands';
 import { PresetsSettings } from './presetsPanel';
 import { FeedDuckSettings, loadFeedDuck, saveFeedDuck } from './feedsPanel';
 
@@ -1332,6 +1333,11 @@ export default function App() {
   const [autoJoinTick, setAutoJoinTick] = useState(0);
   const setRaPrefs = (p: ReadAloudPrefs) => { setRaPrefsState(p); savePrefs(p); };
   const pttHeldSlots = useRef(new Set<string>());
+  // External control (issue #8): the stream handler is installed above the
+  // call helpers, so it calls this ref once they exist. Ids seen this page
+  // are never run twice (two tabs, or a command replayed on reconnect).
+  const controlHandlerRef = useRef<(cmd: ControlCommand) => void>(() => {});
+  const handledCommands = useRef(new Set<string>());
   // Keyboard shortcuts (issue #6): this device's changes to the default keys,
   // which groups are being talked to by a held key (for the cards' "Talking…"),
   // and the latest of everything the key handler needs, set on each render.
@@ -1428,7 +1434,15 @@ export default function App() {
       let delay = 1000;
       while (!stopped) {
         try {
-          await api.liveStream((r) => { streaming = true; delay = 1000; apply(r); }, abort.signal);
+          await api.liveStream((r) => { streaming = true; delay = 1000; apply(r); }, abort.signal,
+            (event, data) => {
+              if (event !== 'control') return;
+              const cmd = parseControlCommand(data);
+              if (!cmd || handledCommands.current.has(cmd.id)) return;
+              handledCommands.current.add(cmd.id);
+              if (handledCommands.current.size > 200) handledCommands.current.clear();
+              controlHandlerRef.current(cmd);
+            });
         } catch { /* fall back to polling below */ }
         streaming = false;
         if (stopped) return;
@@ -1847,6 +1861,33 @@ export default function App() {
       if (!b) continue;
       autoJoined.current.delete(code); // joined by hand: stays until left by hand
       dialGroup(b);
+    }
+  };
+  // The four shapes an external button can send (issue #8). Every one goes
+  // through the same client-side paths as a click: no server-side calling,
+  // no mute changes, and a command for a group/preset this browser doesn't
+  // have is simply ignored. The stream only carries ids from the token's
+  // server-side allow-list.
+  controlHandlerRef.current = (cmd) => {
+    if (cmd.kind === 'preset_trigger') {
+      const p = presets.find((x) => x.name === cmd.name);
+      if (p && lineUp) applyPreset(p);
+      return;
+    }
+    const b = groupButtons.find((x) => x.target_group_dial_code === cmd.code);
+    if (!b) return;
+    if (cmd.kind === 'group_join') {
+      if (lineUp && !isJoined(b)) joinOrLeave(b);
+    } else if (cmd.kind === 'group_leave') {
+      if (isJoined(b)) joinOrLeave(b);
+    } else if (cmd.kind === 'ptt') {
+      // Same rule as the keyboard: only open a mic that is muted and
+      // allowed to talk; a release closes only a press we opened.
+      if (cmd.held) {
+        if (lineUp && canTalkIn(b) && slotStates[lineSlot(cmd.code)]?.muted) keyTalk([cmd.code], true);
+      } else if (pttHeldSlots.current.has(cmd.code)) {
+        keyTalk([cmd.code], false);
+      }
     }
   };
   // Feed ducking follows the device choice for every group on the buttons (issue #10).

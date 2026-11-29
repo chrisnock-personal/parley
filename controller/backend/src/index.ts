@@ -24,6 +24,8 @@ import conversationRoutes from './routes/conversations';
 import systemRoutes from './routes/system';
 import adminRoutes from './routes/admin';
 import settingsRoutes from './routes/settings';
+import controlRoutes from './routes/control';
+import controlClientRoutes from './routes/controlClients';
 import { startRetention } from './services/retentionService';
 import { startSummaries } from './services/summaryService';
 
@@ -63,6 +65,11 @@ async function main() {
   app.use('/api/v1/system', systemRoutes);
   app.use('/api/v1/admin', adminRoutes);
   app.use('/api/v1/settings', settingsRoutes);
+  // Issue #8: a separate prefix with its own bearer auth. None of the
+  // console's cookie/JWT middleware is applied here, and control tokens have
+  // no meaning on /api/v1.
+  app.use('/api/control/v1', controlRoutes);
+  app.use('/api/v1/admin/control-clients', controlClientRoutes);
 
   app.get('/health', (_req, res) => res.json({ status: 'ok', version: '0.1.0' }));
 

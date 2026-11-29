@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, ArchiveTransfer, CertInfo, Settings } from './api';
+import { api, ArchiveTransfer, CertInfo, ControlClient, DirectoryUser, DirectoryUserButton, Settings } from './api';
 import { Switch } from './ui';
 
 // Global settings (admin-only), one card per area: the SIP-REC recording
@@ -67,6 +67,7 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
   return (
     <div className="c-settings">
       <TlsCard onError={onError} />
+      <ControlClientsCard onError={onError} />
 
       <section className="c-card c-set-card">
         <h2 className="c-set-h">Call recording (SIP-REC)</h2>
@@ -169,6 +170,151 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
         {message && <span className="c-set-saved">{message}</span>}
       </div>
     </div>
+  );
+}
+
+// External control tokens for Companion / Stream Deck (issue #8). Only the
+// four join/leave/preset/PTT actions exist; there is deliberately no mute
+// scope here. A token is bound to one desk user and to explicit groups and
+// preset names, expires by default in 90 days, and can be revoked at once.
+const CONTROL_SCOPE_HELP = [
+  { id: 'groups:join', label: 'Join groups', help: 'Press a button to join one of the groups below.' },
+  { id: 'groups:leave', label: 'Leave groups', help: 'Press a button to leave one of the groups below.' },
+  { id: 'presets:trigger', label: 'Apply presets', help: 'Only the named presets typed below (saved in that browser).' },
+  { id: 'ptt', label: 'Push to talk', help: 'Press/hold and release the mic on one of the groups below.' },
+];
+
+function ControlClientsCard({ onError }: { onError: (msg: string) => void }) {
+  const [clients, setClients] = useState<ControlClient[]>([]);
+  const [users, setUsers] = useState<DirectoryUser[]>([]);
+  const [buttons, setButtons] = useState<DirectoryUserButton[]>([]);
+  const [name, setName] = useState('');
+  const [userId, setUserId] = useState('');
+  const [scopes, setScopes] = useState<string[]>([]);
+  const [groups, setGroups] = useState<string[]>([]);
+  const [presetText, setPresetText] = useState('');
+  const [days, setDays] = useState(90);
+  const [issued, setIssued] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [all, people] = await Promise.all([api.listControlClients(), api.listDirectoryUsers()]);
+      setClients(all);
+      setUsers(people.filter((u) => u.enabled));
+    } catch (err) { onError((err as Error).message); }
+  }, [onError]);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    setGroups([]);
+    if (!userId) { setButtons([]); return; }
+    api.listDirectoryUserButtons(userId)
+      .then((all) => setButtons(all.filter((b) => b.button_type === 'group' && b.target_group_dial_code)))
+      .catch(() => setButtons([]));
+  }, [userId]);
+
+  const toggle = (value: string, list: string[], set: (next: string[]) => void) =>
+    set(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
+
+  async function issue() {
+    setBusy(true); setIssued(null);
+    try {
+      const r = await api.issueControlClient({
+        name, directoryUserId: userId, scopes, allowedGroups: groups,
+        allowedPresets: presetText.split(',').map((s) => s.trim()).filter(Boolean), days,
+      });
+      setIssued(r.token);
+      setName(''); setScopes([]); setGroups([]); setPresetText('');
+      await load();
+    } catch (err) { onError((err as Error).message); }
+    finally { setBusy(false); }
+  }
+
+  async function revoke(c: ControlClient) {
+    if (!window.confirm(`Revoke ${c.name}? Its buttons stop working immediately.`)) return;
+    try { await api.revokeControlClient(c.id); await load(); }
+    catch (err) { onError((err as Error).message); }
+  }
+
+  const needsGroups = scopes.some((s) => s === 'groups:join' || s === 'groups:leave' || s === 'ptt');
+  return (
+    <section className="c-card c-set-card">
+      <h2 className="c-set-h">External control (Companion / Stream Deck)</h2>
+      <p className="c-help">
+        A named token lets an HTTP button ask this person's intercom client to join/leave a group, apply a preset,
+        or push to talk. It cannot mute anyone, place a call from the server, or log in to the console. Keep the
+        token in Companion's config like a password: it is shown only once. Tokens expire after 90 days by default
+        and can be revoked here at any time. LAN only; HTTPS is preferred, plain HTTP is allowed for the control
+        path if the panel can't trust the certificate.
+      </p>
+      {issued && (
+        <div className="c-help" role="status">
+          <strong>Copy this token now -it won't be shown again:</strong><br />
+          <code className="c-mono-input" style={{ display: 'block', wordBreak: 'break-all' }}>{issued}</code>
+        </div>
+      )}
+      <div className="c-set-grid">
+        <label className="c-field">Name
+          <input value={name} maxLength={60} placeholder="Companion - Desk 1" onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="c-field">Desk user
+          <select value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <option value="">Choose a person…</option>
+            {users.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.extension})</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="c-field">Allowed actions
+        <div className="c-chips">
+          {CONTROL_SCOPE_HELP.map((s) => (
+            <label key={s.id} className="c-shift" title={s.help}>
+              <input type="checkbox" checked={scopes.includes(s.id)}
+                onChange={() => toggle(s.id, scopes, setScopes)} /> {s.label}
+            </label>
+          ))}
+        </div>
+      </div>
+      {needsGroups && (
+        <div className="c-field">Groups this token may touch
+          <div className="c-chips">
+            {buttons.length === 0 && <span className="c-help">No group buttons on this person yet.</span>}
+            {buttons.map((b) => (
+              <label key={b.id} className="c-shift">
+                <input type="checkbox" checked={groups.includes(b.target_group_dial_code!)}
+                  onChange={() => toggle(b.target_group_dial_code!, groups, setGroups)} />
+                {b.label || b.target_group_name} ({b.target_group_dial_code})
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+      {scopes.includes('presets:trigger') && (
+        <label className="c-field">Preset names this token may apply (comma separated, saved in that browser)
+          <input value={presetText} placeholder="Show, Desk 1" onChange={(e) => setPresetText(e.target.value)} />
+        </label>
+      )}
+      <label className="c-field">Expires in (days, max 90)
+        <input type="number" min={1} max={90} value={days} style={{ width: 90 }}
+          onChange={(e) => setDays(parseInt(e.target.value) || 90)} />
+      </label>
+      <button type="button" className="c-btn primary" disabled={busy || !name.trim() || !userId || !scopes.length}
+        onClick={() => void issue()}>{busy ? 'Issuing…' : 'Issue token'}</button>
+
+      {clients.length > 0 && (
+        <div className="c-chips">
+          {clients.map((c) => (
+            <div key={c.id} className="c-shift">
+              <span>{c.name} -{c.extension}</span>
+              <span className="c-help">{c.scopes.join(', ')}</span>
+              <span className="c-help">expires {new Date(c.expires_at).toLocaleDateString()}</span>
+              {c.revoked_at || new Date(c.expires_at).getTime() <= Date.now()
+                ? <span className="c-help">inactive</span>
+                : <button type="button" className="c-link" onClick={() => void revoke(c)}>Revoke</button>}
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 

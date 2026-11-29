@@ -31,7 +31,8 @@ live in a sister project, **Open Turret** (`chrisnock-personal/open-turret`).
 ## Contents
 - [Features](#features): [talk groups](#talk-groups), [direct intercom](#direct-intercom),
   [conversation](#conversation-transcripts-chat-read-aloud), [recording](#recording-sip-rec),
-  [devices and themes](#devices-and-themes), [admin console](#admin-console)
+  [devices and themes](#devices-and-themes), [admin console](#admin-console),
+  [external control](#external-control-companion--stream-deck)
 - [Architecture](#architecture)
 - [Run it](#run-it-podman-compose), [TLS](#tls), [setting up a client](#setting-up-an-intercom-client)
 - [Repo layout](#repo-layout), [notes](#notes--knobs), [roadmap](#roadmap), [license](#license)
@@ -250,6 +251,41 @@ are greyed out with the reason.
 The screenshots come from the demo crew (see [Demo data](#demo-data)),
 with four scripted crew members talking and recording going to CallNest,
 a SIP-REC recorder from another of my projects.
+
+### External control (Companion / Stream Deck)
+
+An admin can issue a **named control token** under **Settings → External
+control**. It belongs to one desk user, has only the actions and groups/preset
+names ticked there, expires after 90 days by default, and can be revoked at
+any time. The token is shown once; Companion's HTTP Request action config
+holds it, so treat that config as a secret. Control tokens are *not* console
+logins, and console sessions do not work on the control API.
+
+Buttons may only **join a group**, **leave a group**, **apply a named preset**
+already saved in that browser, or **push to talk** (press and release).
+There is no remote mute/unmute, bulk mute, membership change, call placement
+or free-form payload: every code/name comes from the token's server-side
+allow-list. The backend queues a small command on that user's existing
+intercom-client SSE stream; the browser's own SIP/WebRTC code does the work,
+so the desk client must be logged in and its stream connected. Each call is
+audited (client id, action, result, never the token) and limited to ten
+requests per client per second.
+
+Example Companion **Generic HTTP Request** action (URL-encoded preset names):
+
+```
+POST http://<parley-host>:8445/api/control/v1/groups/floor-a/join
+POST http://<parley-host>:8445/api/control/v1/groups/floor-a/leave
+POST http://<parley-host>:8445/api/control/v1/groups/floor-a/ptt/down
+POST http://<parley-host>:8445/api/control/v1/groups/floor-a/ptt/up
+POST http://<parley-host>:8445/api/control/v1/presets/Desk%20Show/trigger
+Authorization: Bearer pc_<id>.<secret>
+```
+
+The controller itself is published only on `127.0.0.1:3100`; nginx passes
+only `/api/control/v1/*` from the LAN (plain HTTP `:8080` or HTTPS `:8445`).
+Do not forward this prefix from the internet. Companion's own REST API and
+Remote Access can stay off -it only needs an outgoing HTTP Request action.
 
 ## Architecture
 ```
