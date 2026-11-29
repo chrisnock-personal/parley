@@ -6,12 +6,15 @@
 // allow-list (and the group must still be on the user's buttons). The browser
 // executes the command locally over its own intercom-client session.
 import express, { Request, Response } from 'express';
-import { requireControlToken } from '../middleware/controlAuth';
+import { requireControlToken, requireSecureControl } from '../middleware/controlAuth';
 import type { AuditAction } from '../services/auditService';
 import { controlDeps, groupStillAllowed, type ControlScope } from '../services/controlTokens';
 import { publishControlCommand, type NewControlCommand } from '../services/controlCommands';
 
 const router = express.Router();
+// TLS first: no token is even read over plain HTTP unless the trusted-LAN
+// opt-in is set on both nginx and the backend.
+router.use(requireSecureControl);
 router.use(requireControlToken);
 
 function validCode(code: string): boolean {

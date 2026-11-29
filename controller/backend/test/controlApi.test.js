@@ -22,6 +22,7 @@ function fakeConfig() {
     __esModule: true,
     default: {
       nodeEnv: 'test', jwtSecret: 'test-secret', jwtTtl: '8h',
+      controlAllowPlainHttp: false, // HTTPS required unless a test opts in
       pbxBaseUrl: 'http://pbx.test', internalToken: 'token',
       transcriberUrl: 'http://transcriber.test',
       pgHost: '127.0.0.1', pgPort: 5432, pgDatabase: 'test', pgUser: 'test',
@@ -52,13 +53,17 @@ stub('services/sessionCheck.ts', {
   consoleUserState: async () => ({ active: true, role: 'admin', passwordChanged: true }),
   clientUserEnabled: async () => true,
 });
+let verifications = 0;
 stub('services/controlTokens.ts', {
   controlDeps: {
     query: async () => ({ rows: [] }),
     now: () => new Date(),
     audit: async (...args) => { audits.push(args); },
   },
-  verifyControlClient: async (_deps, token) => token === CTRL_TOKEN ? client : null,
+  verifyControlClient: async (_deps, token) => {
+    verifications++;
+    return token === CTRL_TOKEN ? client : null;
+  },
   groupStillAllowed: async (_deps, c, code) => c.allowed_groups.includes(code) && buttons.has(code),
   ControlTokenError: class ControlTokenError extends Error {
     constructor(status, message) { super(message); this.status = status; }
@@ -72,7 +77,10 @@ stub('services/controlCommands.ts', {
 });
 const limiterModule = require('../src/services/controlRateLimit.ts');
 const limiter = new limiterModule.SlidingWindowLimiter();
-stub('services/controlRateLimit.ts', { controlLimiter: limiter });
+const refusalLimiter = new limiterModule.SlidingWindowLimiter(
+  limiterModule.CONTROL_REFUSAL_LIMIT, limiterModule.CONTROL_REFUSAL_WINDOW_MS);
+stub('services/controlRateLimit.ts', { controlLimiter: limiter, controlRefusalLimiter: refusalLimiter });
+const controlConfig = require('../src/config.ts').default;
 
 const express = require('express');
 const app = express();
@@ -101,10 +109,14 @@ beforeEach(() => {
   connected = 1;
   client.scopes = ['groups:join', 'groups:leave', 'presets:trigger', 'ptt'];
   limiter.reset();
+  refusalLimiter.reset();
+  verifications = 0;
+  controlConfig.controlAllowPlainHttp = false;
 });
 
 async function call(method, url, token, headers = {}) {
-  const h = { ...headers };
+  // nginx's TLS server always sets this; default every test to HTTPS.
+  const h = { 'X-Forwarded-Proto': 'https', ...headers };
   if (token) h.Authorization = `Bearer ${token}`;
   const resp = await fetch(base + url, { method, headers: h });
   return { status: resp.status, body: await resp.json() };
@@ -204,4 +216,52 @@ test('a per-client rate limit trips after ten calls in a second', async () => {
   assert.equal(audits.length, 11);
   assert.equal(audits[10][4].result, 'rate_limited');
   assert.ok(!JSON.stringify(audits[10]).includes(CTRL_TOKEN));
+});
+
+test('control commands over plain HTTP are refused before a token is even read', async () => {
+  const urls = ['/api/control/v1/groups/floor-a/ptt/down', '/api/control/v1/groups/floor-a/join'];
+  for (const url of urls) {
+    // An empty proto models a direct call that bypasses nginx; nginx's HTTP
+    // server sets the header to "http" explicitly.
+    for (const headers of [{ 'X-Forwarded-Proto': '' }, { 'X-Forwarded-Proto': 'http' }]) {
+      const r = await call('POST', url, CTRL_TOKEN, headers);
+      assert.equal(r.status, 403, url);
+      assert.equal(r.body.error, 'The control API requires HTTPS');
+    }
+  }
+  assert.equal(verifications, 0, 'no DB lookup on a rejected plain-HTTP call');
+  assert.deepEqual(audits, []);
+  assert.deepEqual(published, []);
+  assert.equal((await call('POST', urls[0], CTRL_TOKEN)).status, 202, 'HTTPS still works');
+});
+
+test('CONTROL_ALLOW_PLAIN_HTTP is an explicit opt-in for the backend', async () => {
+  controlConfig.controlAllowPlainHttp = true;
+  const plain = await call('POST', '/api/control/v1/groups/floor-a/ptt/down', CTRL_TOKEN,
+    { 'X-Forwarded-Proto': 'http' });
+  assert.equal(plain.status, 202);
+  assert.equal(plain.body.delivered, true);
+  assert.equal(published.length, 1);
+  controlConfig.controlAllowPlainHttp = false;
+  assert.equal((await call('POST', '/api/control/v1/groups/floor-a/ptt/up', CTRL_TOKEN,
+    { 'X-Forwarded-Proto': 'http' })).status, 403);
+});
+
+test('refused attempts are capped per real IP before lookup or audit', async () => {
+  const url = '/api/control/v1/groups/floor-a/join';
+  for (let i = 0; i < 5; i++) assert.equal((await call('POST', url, OTHER_TOKEN)).status, 401);
+  assert.equal(verifications, 5);
+  assert.equal(audits.length, 5);
+  const refused = await call('POST', url, OTHER_TOKEN);
+  assert.equal(refused.status, 429);
+  assert.equal(refused.body.error, 'Too many refused control requests');
+  assert.equal(verifications, 5, 'past the cap there is no DB lookup');
+  assert.equal(audits.length, 5, 'past the cap there is no audit row');
+  // nginx appends the real peer last: a spoofed first hop must not reset it.
+  const spoofed = await call('POST', url, OTHER_TOKEN, { 'X-Forwarded-For': '9.9.9.9, 127.0.0.1' });
+  assert.equal(spoofed.status, 429);
+  // A genuinely different peer gets its own small budget.
+  const other = await call('POST', url, OTHER_TOKEN, { 'X-Forwarded-For': '1.2.3.4, 10.9.8.7' });
+  assert.equal(other.status, 401);
+  assert.equal(verifications, 6);
 });
