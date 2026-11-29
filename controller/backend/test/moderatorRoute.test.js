@@ -2,7 +2,7 @@
 // (separate client session, can_moderate on that group's button, target in the
 // group, no self-mute) and its audit entry, with fake services instead of
 // Postgres/pbx-core. Run with `npm test` from controller/backend.
-const { test, before, after } = require('node:test');
+const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
 const path = require('node:path');
@@ -69,6 +69,9 @@ stub('services/muteDeps.ts', {
   muteDeps: {
     query: async (sql) => {
       if (sql.includes('FROM intercom_group_mutes')) return { rows: muteRows };
+      if (sql.includes('INSERT INTO intercom_group_mutes') && sql.includes('RETURNING extension')) {
+        return muteRows.length ? { rows: [], rowCount: 0 } : { rows: [{ extension: '1002' }], rowCount: 1 };
+      }
       return { rows: [], rowCount: 1 };
     },
     setMute: async (...args) => { setCalls.push(args); return { applied: 1 }; },
@@ -83,6 +86,12 @@ app.use(express.json());
 app.use('/api/v1/intercom-client', require('../src/routes/intercomClient.ts').default);
 let server;
 let base;
+beforeEach(() => {
+  canModerate = true;
+  muteRows = [];
+  setCalls.length = 0;
+  audits.length = 0;
+});
 before(async () => {
   server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
@@ -137,6 +146,29 @@ test('a moderator cannot unmute a Director mute', async () => {
   assert.equal(r.status, 403);
   assert.deepEqual(setCalls, []);
   assert.deepEqual(audits, []);
+});
+
+test('a moderator cannot take over a Director mute and then lift it', async () => {
+  canModerate = true;
+  muteRows = [{ muted_by: 'the Director' }];
+  setCalls.length = 0; audits.length = 0;
+  const m = await post({ extension: '1002', muted: true });
+  assert.equal(m.status, 200);
+  assert.deepEqual(m.body, { ok: true, applied: 0 });
+  const u = await post({ extension: '1002', muted: false });
+  assert.equal(u.status, 403);
+  assert.deepEqual(setCalls, []);
+  assert.deepEqual(audits, []);
+});
+
+test('a moderator can still unmute after changing their display name', async () => {
+  canModerate = true;
+  muteRows = [{ muted_by: 'Moderator Alice Renamed (1001)' }];
+  setCalls.length = 0; audits.length = 0;
+  const r = await post({ extension: '1002', muted: false });
+  assert.equal(r.status, 200);
+  assert.deepEqual(setCalls, [['floor-a', '1002', false, 'Moderator Alice (1001)']]);
+  assert.equal(audits.length, 1);
 });
 
 test('a moderator unmutes someone they muted themselves', async () => {

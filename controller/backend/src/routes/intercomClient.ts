@@ -92,14 +92,15 @@ router.post('/groups/:code/mute', requireIntercomClientAuth, async (req, res, ne
     const actor = `${u.name} (${u.extension})`;
     const label = `Moderator ${actor}`;
     if (!muted && !await moderatorCanUnmute(muteDeps, {
-      groupId: button.target_group_id, extension: target.from, label,
+      groupId: button.target_group_id, extension: target.from, actorExtension: u.extension,
     })) {
       return res.status(403).json({ error: 'You can unmute only people you muted' });
     }
     const r = await setGroupMute(muteDeps, {
       groupId: button.target_group_id, group: req.params.code, extension: target.from,
-      muted, by: label,
+      muted, by: label, onlyIfUnmuted: muted,
     });
+    if (muted && r.applied === 0) return res.json({ ok: true, applied: 0 }); // another mute still owns them
     await audit(u.extension, 'group', button.target_group_id, 'update',
       { member: target.fromName || target.from, muted, moderator: actor });
     res.json({ ok: true, applied: r.applied });
