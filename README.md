@@ -399,6 +399,23 @@ only one piece of [issue #35](https://github.com/chrisnock-personal/parley/issue
 SIP/RTP is still plain text, and the internal HTTP APIs stay plain unless you
 turn on TLS for them (below).
 
+**log-reader TLS** (`log-reader` ↔ `controller-backend`, [issue #35](https://github.com/chrisnock-personal/parley/issues/35)):
+the Health page's log requests carry `INTERNAL_API_TOKEN` over the compose
+network. It is optional and off by default. To turn it on:
+
+1. Make a certificate whose name matches the URL host:
+   `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout log-reader-key.pem -out log-reader-cert.pem -days 365 -subj /CN=log-reader -addext subjectAltName=DNS:log-reader`
+2. Mount it into `log-reader` (commented volumes in `docker-compose.yml`) and set
+   `LOG_READER_TLS_CERT` and `LOG_READER_TLS_KEY` in `.env` to the paths inside
+   the container.
+3. Set `LOG_READER_URL=https://log-reader:9300` in `.env`, and mount the same
+   certificate into `controller-backend` with `NODE_EXTRA_CA_CERTS` pointing at
+   it, so the backend trusts it.
+
+Setting only one of the two TLS variables stops `log-reader` at start-up. The
+backend picks HTTP or HTTPS from the URL scheme, so a mismatch fails the log
+viewer and does not downgrade anything.
+
 **Internal API bind address**: pbx-core's `/status` (`:9080`) and the
 transcriber's `/talking`/`/poke` (`:9081`) still use plain HTTP with
 `INTERNAL_API_TOKEN`. They keep binding `0.0.0.0` by default, because a

@@ -8,6 +8,7 @@
 // no equivalent of.
 import { Router, Request, Response, NextFunction } from 'express';
 import * as http from 'http';
+import * as https from 'https';
 import * as fs from 'fs';
 import * as os from 'os';
 import { execSync } from 'child_process';
@@ -252,9 +253,12 @@ function stripMultiplexFraming(buf: Buffer): string {
 
 // Asks log-reader (#37), the only container with the podman socket; it
 // takes the service name, not a container name, and checks it itself.
+// LOG_READER_URL may be https:// (issue #35, log-reader TLS); the matching
+// module is picked from the scheme, and the CA comes from NODE_EXTRA_CA_CERTS.
 function fetchContainerLogs(service: string, lines: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    const req = http.request(`${config.logReaderUrl}/logs/${encodeURIComponent(service)}?lines=${lines}`, {
+    const transport = config.logReaderUrl.startsWith('https:') ? https : http;
+    const req = transport.request(`${config.logReaderUrl}/logs/${encodeURIComponent(service)}?lines=${lines}`, {
       method: 'GET', timeout: 10_000,
       headers: { Authorization: `Bearer ${config.internalToken}` },
     }, (res) => {
