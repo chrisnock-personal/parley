@@ -97,6 +97,22 @@ test('mute everyone but… saves a snapshot in the same transaction as the mutes
   assert.ok(setCalls.every((c) => c.muted && c.by === 'the Director'));
 });
 
+test('a second bulk mute is refused while the first can still be undone', async () => {
+  const { deps, setCalls } = fakeDeps((sql) => {
+    if (sql.includes('FROM intercom_group_bulk_mutes WHERE group_id')) {
+      return { rows: [{ group_id: 'g1' }] };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+  await assert.rejects(
+    () => applyBulkMute(deps, {
+      groupId: 'g1', group: 'floor-a', except: ['1001'], actor: 'director@example.test', by: 'the Director',
+    }),
+    /Undo the current bulk mute/,
+  );
+  assert.deepEqual(setCalls, []);
+});
+
 test('undo restores the saved mute and unmutes targets that were clear before', async () => {
   const { deps, calls, setCalls } = fakeDeps((sql) => {
     if (sql.includes('FROM intercom_group_bulk_mutes')) {

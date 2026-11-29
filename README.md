@@ -159,9 +159,12 @@ never act while you're typing or with Ctrl/Alt/Cmd held.
 **Group moderators** (set on the console's Groups page) get a Mute/Unmute
 button beside each person in a joined group's Participants list. They can't
 mute themselves (their own mic controls stay theirs), and every change is
-audited. The muted person sees *Muted by the Director* for a console mute,
-or the moderator's name for a client mute, and Push To Talk is off until they
-are unmuted. A console "mute everyone but…" is undone from Live; Undo
+audited. They can unmute only people they muted themselves; a Director mute
+is binding until the Director removes it. The muted person sees
+*Muted by the Director* for a console mute, or the moderator's name for a
+client mute, and Push To Talk is off until they are unmuted. A console
+"mute everyone but…" is undone from Live; only one can be active in a group
+at a time, so undo it before starting another. Undo
 restores the mute state captured when the action started, so manual changes
 to those people while it is active are overwritten.
 

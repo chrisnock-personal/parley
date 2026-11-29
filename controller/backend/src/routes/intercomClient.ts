@@ -10,7 +10,7 @@ import { getLiveStatus } from '../services/pbxCoreService';
 import { listLines } from '../services/transcriptService';
 import { latestIds, listMessages, postMessage } from '../services/chatService';
 import { buildClientPayload, getSnapshot, groupIdsOf, loadUserCtx, subscribeClient } from '../services/liveHub';
-import { setGroupMute } from '../services/remoteMuteService';
+import { moderatorCanUnmute, setGroupMute } from '../services/remoteMuteService';
 import { muteDeps } from '../services/muteDeps';
 import { openStream } from '../services/stream';
 import { findSummary, listSummaries, summarySourceLines } from '../services/summaryService';
@@ -90,9 +90,15 @@ router.post('/groups/:code/mute', requireIntercomClientAuth, async (req, res, ne
       && c.from.toLowerCase() === extension.toLowerCase());
     if (!target) return res.status(404).json({ error: 'Not in this group right now' });
     const actor = `${u.name} (${u.extension})`;
+    const label = `Moderator ${actor}`;
+    if (!muted && !await moderatorCanUnmute(muteDeps, {
+      groupId: button.target_group_id, extension: target.from, label,
+    })) {
+      return res.status(403).json({ error: 'You can unmute only people you muted' });
+    }
     const r = await setGroupMute(muteDeps, {
       groupId: button.target_group_id, group: req.params.code, extension: target.from,
-      muted, by: muted ? `Moderator ${actor}` : u.extension,
+      muted, by: label,
     });
     await audit(u.extension, 'group', button.target_group_id, 'update',
       { member: target.fromName || target.from, muted, moderator: actor });
