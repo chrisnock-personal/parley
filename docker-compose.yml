@@ -222,7 +222,9 @@ services:
       SIP_TLS_PORT:    ${SIP_TLS_PORT:-5061}
       SIP_TLS_CERT_FILE: /etc/parley/sip-tls/cert.pem
       SIP_TLS_KEY_FILE:  /etc/parley/sip-tls/key.pem
-      SIP_TLS_CHAIN_FILE: /etc/parley/sip-tls/ca.pem
+      # Optional: drachtio adds --chain-file only when this is set in .env
+      # (a path INSIDE this container, e.g. /etc/parley/sip-tls/ca.pem).
+      SIP_TLS_CHAIN_FILE: ${SIP_TLS_CHAIN_FILE:-}
       # Optional debug namespaces for pbx-core's Node libraries, e.g.
       # PBX_DEBUG=drachtio:srf in .env or the shell. Empty = off.
       DEBUG:           ${PBX_DEBUG:-}

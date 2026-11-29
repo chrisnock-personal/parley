@@ -459,10 +459,14 @@ involved.
 1. Generate an internal CA and server certificate once per installation:
    `RTPENGINE_PUBLIC_IP=<host LAN IP> scripts/generate-sip-tls-cert.sh ./certs/sip`
    (`SIP_TLS_DNS` sets the certificate's DNS name, default `parley.local`).
-   The script writes `ca.pem`, `ca.key`, `cert.pem` and a `0600` `key.pem`.
-   Keep `ca.key` on this host; it is never mounted into a container.
+   The script writes `ca.pem`, `cert.pem` and a `0600` `key.pem` into the
+   mounted directory, and keeps the CA's private key in `./certs/sip-ca/ca.key`
+   (`SIP_TLS_CA_DIR` overrides that). `certs/sip/.gitkeep` is tracked, so a
+   fresh checkout already has a valid bind source and podman-compose starts
+   with TLS off even before any certificate is generated.
 2. Set `SIP_TLS=on` and `SIP_TLS_DIR=<that directory>` in `.env` (optional:
-   `SIP_TLS_PORT` if 5061 is already used). `docker-compose.yml` mounts the
+   `SIP_TLS_PORT` if 5061 is already used, and `SIP_TLS_CHAIN_FILE` for the
+   drachtio chain path inside the container). `docker-compose.yml` mounts the
    directory read-only into pbx-core; with `SIP_TLS=on`, drachtio refuses to
    start if the files are missing or unreadable, and logs one line at every
    start saying whether the listener is on or off. Leave `SIP_TLS` unset to

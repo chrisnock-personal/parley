@@ -73,6 +73,33 @@ else
   echo 'ok - missing certificate fails when SIP_TLS=on'
 fi
 
+# A fresh checkout must have the compose default bind source, or podman
+# refuses to create pbx-core even with SIP/TLS off (#63 re-review).
+repo_root=$(cd "$(dirname "$0")/../.." && pwd)
+default_dir=$(sed -n 's/.*\${SIP_TLS_DIR:-\([^}]*\)}.*/\1/p' "$repo_root/docker-compose.yml" | head -n 1)
+check test -n "$default_dir"
+check test -d "$repo_root/$default_dir"
+check test -f "$repo_root/$default_dir/.gitkeep"
+if grep -Fq 'SIP_TLS_CHAIN_FILE: ${SIP_TLS_CHAIN_FILE:-}' "$repo_root/docker-compose.yml"; then
+  echo 'ok - SIP_TLS_CHAIN_FILE passes through as optional'
+else
+  echo 'not ok - SIP_TLS_CHAIN_FILE is hard-coded in compose' >&2
+  failures=$((failures + 1))
+fi
+
+# The CA private key stays outside the directory mounted into pbx-core.
+cert_out="$tmp/sip"
+ca_out="$tmp/sip-ca"
+if RTPENGINE_PUBLIC_IP=127.0.0.1 SIP_TLS_CA_DIR="$ca_out" \
+    bash "$repo_root/scripts/generate-sip-tls-cert.sh" "$cert_out" >/dev/null 2>&1; then
+  check test -f "$ca_out/ca.key"
+  check test -f "$cert_out/ca.pem"
+  check test ! -e "$cert_out/ca.key"
+else
+  echo 'not ok - the SIP/TLS certificate script failed' >&2
+  failures=$((failures + 1))
+fi
+
 if [ "$failures" -ne 0 ]; then
   echo "$failures SIP/TLS smoke check(s) failed" >&2
   exit 1
