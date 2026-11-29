@@ -396,9 +396,9 @@ private CA, set `PGSSL_CA` to a PEM path mounted into the backend container
 file is a hard error, never a downgrade. Self-signed lab databases with no CA
 file can set `PGSSL_INSECURE=1` to skip verification explicitly -this logs a
 loud warning on startup and must not be used on an untrusted network. This is
-only one piece of [issue #35](https://github.com/chrisnock-personal/parley/issues/35):
-SIP/RTP is still plain text, and the internal HTTP APIs stay plain unless you
-turn on TLS for them (below).
+only one piece of [issue #35](https://github.com/chrisnock-personal/parley/issues/35);
+SIP/RTP for desk phones is covered by the SIP/TLS + SRTP section below, and
+the internal HTTP APIs stay plain unless you turn on TLS for them.
 
 **log-reader TLS** (`log-reader` ↔ `controller-backend`, [issue #35](https://github.com/chrisnock-personal/parley/issues/35)):
 the Health page's log requests carry `INTERNAL_API_TOKEN` over the compose
@@ -444,6 +444,33 @@ caller of an HTTPS server (or the reverse) fails, with no fallback.
 HTTP. The helper that reads the pair is in `pbx-core/src/internalAuth.ts`
 and `transcriber/src/internalAuth.ts`, which are kept identical. Not yet
 verified in the running stack (see the PR).
+
+**SIP/TLS and SRTP for desk phones** ([issue #35](https://github.com/chrisnock-personal/parley/issues/35)):
+pbx-core's drachtio SIP stack listens on TCP **5061** with `sips:` when a
+certificate is mounted. SDES SRTP is **mandatory** there: an INVITE (or
+re-INVITE) with plain `RTP/AVP` is rejected with 488. rtpengine terminates the
+SRTP at that edge and offers plain RTP to FreeSWITCH, so the existing UDP
+`intercom` profile and browser/WebRTC clients are unchanged. A `sips:` SIP-REC
+destination also gets SDES from rtpengine. No second model/media server is
+involved.
+
+1. Generate an internal CA and server certificate once per installation:
+   `RTPENGINE_PUBLIC_IP=<host LAN IP> scripts/generate-sip-tls-cert.sh ./certs/sip`
+   (`SIP_TLS_DNS` sets the certificate's DNS name, default `parley.local`).
+   The script writes `ca.pem`, `ca.key`, `cert.pem` and a `0600` `key.pem`.
+   Keep `ca.key` on this host; it is never mounted into a container.
+2. Set `SIP_TLS_DIR=<that directory>` in `.env` (optional: `SIP_TLS_PORT` if
+   5061 is already used). `docker-compose.yml` mounts it read-only into
+   pbx-core; drachtio refuses to start if the files are missing or unreadable.
+3. Trust `ca.pem` on each SIP/TLS phone and configure it for `sips:`,
+   TLS 1.2+ and SRTP — SDES (`RTP/SAVP` with `a=crypto`) is the expected
+   shape; a DTLS-SRTP offer is also accepted and terminated by rtpengine.
+   Signalling to the browser
+   remains WSS through nginx; no browser change is needed.
+4. Verify after restart: `ss -ltnp | grep 5061`, TLS handshake with
+   `openssl s_client -connect <host>:5061 -tls1_2 -CAfile ca.pem`, and a
+   test INVITE with and without `a=crypto`. A plain UDP INVITE to 5061 is not
+   accepted. Not verified in a live PBX here.
 
 **Trust the CA on each device** (once per device):
 - **iPad / iPhone**: open `http://<host>:8080/ca.crt` in Safari and allow

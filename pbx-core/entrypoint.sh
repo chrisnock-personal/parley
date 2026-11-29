@@ -18,9 +18,31 @@ set -euo pipefail
 # again, in case that ever stops being true.
 # The control port is loopback-only: only this container's own Node app
 # talks to it, and its shared secret travels in clear text.
+#
+# SIP over TLS (#35): a second contact on 5061 with a server certificate
+# issued by the internal CA. TLS 1.2 is the floor; SDES SRTP is mandatory on
+# calls that arrive here (index.ts/reinvite.ts). The chain file is the CA
+# certificate, so a TLS phone can validate the server. docker-compose mounts
+# the files read-only from SIP_TLS_DIR; keep the key 0600 on the host.
+: "${SIP_TLS_CERT_FILE:?SIP_TLS_CERT_FILE must point at the server PEM (see README TLS section)}"
+: "${SIP_TLS_KEY_FILE:?SIP_TLS_KEY_FILE must point at the server key PEM}"
+for f in "$SIP_TLS_CERT_FILE" "$SIP_TLS_KEY_FILE"; do
+  [ -r "$f" ] || { echo "FATAL: SIP TLS file not readable: $f" >&2; exit 1; }
+done
+tls_chain_args=""
+if [ -n "${SIP_TLS_CHAIN_FILE:-}" ]; then
+  [ -r "$SIP_TLS_CHAIN_FILE" ] || { echo "FATAL: SIP TLS chain not readable: $SIP_TLS_CHAIN_FILE" >&2; exit 1; }
+  tls_chain_args="--chain-file $SIP_TLS_CHAIN_FILE"
+fi
+
+# shellcheck disable=SC2086  # tls_chain_args is intentionally word-split
 /usr/local/bin/drachtio --daemon \
                         --contact "sip:*:5063;transport=udp,tcp" \
                         --contact "sip:*:8188;transport=ws" \
+                        --contact "sips:*:${SIP_TLS_PORT:-5061};transport=tls" \
+                        --key-file "$SIP_TLS_KEY_FILE" \
+                        --cert-file "$SIP_TLS_CERT_FILE" \
+                        --min-tls-version 1.2 $tls_chain_args \
                         --loglevel info --sofia-loglevel 2 \
                         --address 127.0.0.1 --port 9022 \
                         --secret "${DRACHTIO_SECRET:?DRACHTIO_SECRET must be set in .env}"

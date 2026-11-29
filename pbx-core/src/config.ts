@@ -39,6 +39,16 @@ export const config = {
   // (compose sets it from RTPENGINE_PUBLIC_IP), PBX_SIP_PORT drachtio's
   // UDP/TCP SIP port (entrypoint.sh).
   ownContact: `<sip:pbx-core@${process.env.PBX_SIP_HOST || '127.0.0.1'}:${process.env.PBX_SIP_PORT || '5063'}>`,
+  // SIP over TLS edge (#35). The files are read by drachtio itself, not by
+  // this app; they're listed here so deployment docs/tests have one source of
+  // truth for the defaults. Mandatory SDES for TLS calls is enforced around
+  // the invite handlers, not by these values.
+  sipTls: {
+    port: parseInt(process.env.SIP_TLS_PORT || '5061', 10),
+    certFile: process.env.SIP_TLS_CERT_FILE || '/etc/parley/sip-tls/cert.pem',
+    keyFile: process.env.SIP_TLS_KEY_FILE || '/etc/parley/sip-tls/key.pem',
+    chainFile: process.env.SIP_TLS_CHAIN_FILE || '/etc/parley/sip-tls/ca.pem',
+  },
   // Ending calls whose browser has gone (liveness.ts, issue #15): an
   // in-dialog OPTIONS to each browser leg every LIVENESS_MS (0 = off); gone
   // after LIVENESS_MISSES unanswered in a row (each waited LIVENESS_TIMEOUT_MS),
@@ -107,3 +117,14 @@ export const config = {
   // GROUP_PREFIX. If you change one, change both.
   sipRealm: 'parley',
 };
+
+/** Contact to put on a leg we originate. A SIP/TLS peer needs a routable
+ * sips: Contact on 5061 so its in-dialog BYEs come back to us; every other
+ * peer keeps the existing sip:5063 form. */
+export function ownContactFor(transport?: string): string {
+  if ((transport ?? '').toLowerCase() === 'tls') {
+    const host = process.env.PBX_SIP_HOST || '127.0.0.1';
+    return `<sips:pbx-core@${host}:${config.sipTls.port}>`;
+  }
+  return config.ownContact;
+}

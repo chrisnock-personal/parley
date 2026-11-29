@@ -5,7 +5,8 @@
 //
 // The media never passes through pbx-core: rtpengine's "subscribe request"
 // (with its SIPREC flag) produces an SDP offer with one sendonly,
-// a=label'd m-line per leg, decrypted from any WebRTC DTLS-SRTP; pbx-core
+// a=label'd m-line per leg, decrypted from any WebRTC DTLS-SRTP. A `sips:`
+// destination gets its own SDES SRTP key (#35) instead of plain RTP; pbx-core
 // sends that plus the RFC 7865 metadata to the SRS, and hands the SRS's
 // answer back to rtpengine ("subscribe answer"). Metadata shape ported from
 // CallRaven's backend/siprec.js, generalised from 2 fixed streams to one
@@ -129,7 +130,8 @@ export function startRecordingIfEnabled(srf: Srf, callId: string, legs: Recorded
     if (stopped) return;
     legs = legs.map((l, i) => ({ ...l, name: policies[i]?.name || l.name }));
 
-    const sub = await rtp.subscribeRequest(callId, legs.map((l) => l.tag), ['SIPREC']);
+    const srsIsTls = /^sips:/i.test(srsUri);
+    const sub = await rtp.subscribeRequest(callId, legs.map((l) => l.tag), ['SIPREC'], srsIsTls);
     let uac: any = null;
     const release = () => {
       rtp.unsubscribe(callId, sub.toTag);

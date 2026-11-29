@@ -13,8 +13,8 @@
 // uniformly -there's no need to special-case hold vs. unhold vs. anything
 // else once you're doing a real reoffer/forward/reanswer cycle regardless.
 import * as rtp from './rtpengine';
-import { config } from './config';
-import { MediaMode } from './sdpInspect';
+import { ownContactFor } from './config';
+import { hasSecureMedia, isTlsTransport, MediaMode } from './sdpInspect';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -50,6 +50,12 @@ async function handleModify(
   req: any, res: any,
 ): Promise<void> {
   try {
+    // A TLS leg can't downgrade to plain RTP mid-call (#35). The initial
+    // INVITE check lives in index.ts; re-INVITEs take this path instead.
+    if (isTlsTransport(req.protocol) && !hasSecureMedia(req.body)) {
+      res.send(488, 'SRTP required for SIP/TLS calls');
+      return;
+    }
     // 1. Anchor the new SDP under the re-INVITEing party's tag, shaped for
     //    what the OTHER party needs to see.
     const sdpForOther = await rtp.offer({ callId, fromTag: incomingTag, sdp: req.body, mode: otherMode });
@@ -57,7 +63,10 @@ async function handleModify(
     const otherAnswerSdp: string = await other.modify(sdpForOther, {});
     // 3. Anchor that answer, shaped for the re-INVITEing party, and reply.
     const sdpForIncoming = await rtp.answer({ callId, fromTag: incomingTag, toTag: otherTag, sdp: otherAnswerSdp, mode: incomingMode });
-    res.send(200, { body: sdpForIncoming, headers: { Contact: config.ownContact, 'Content-Type': 'application/sdp' } });
+    res.send(200, {
+      body: sdpForIncoming,
+      headers: { Contact: ownContactFor(req.protocol), 'Content-Type': 'application/sdp' },
+    });
   } catch (err: any) {
     // Per JsSIP's own hold()/unhold() semantics, a non-2xx reply here makes
     // the ORIGINATING side auto-terminate the whole call, not just fail the
