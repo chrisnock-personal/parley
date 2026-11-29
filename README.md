@@ -362,8 +362,9 @@ private CA, set `PGSSL_CA` to a PEM path mounted into the backend container
 file is a hard error, never a downgrade. Self-signed lab databases with no CA
 file can set `PGSSL_INSECURE=1` to skip verification explicitly -this logs a
 loud warning on startup and must not be used on an untrusted network. This is
-only the Postgres piece of [issue #35](https://github.com/chrisnock-personal/parley/issues/35);
-SIP/RTP and the internal HTTP APIs are still plain text.
+only one piece of [issue #35](https://github.com/chrisnock-personal/parley/issues/35):
+SIP/RTP is still plain text, and the internal HTTP APIs stay plain unless you
+turn on TLS for them (below).
 
 **Internal API bind address**: pbx-core's `/status` (`:9080`) and the
 transcriber's `/talking`/`/poke` (`:9081`) still use plain HTTP with
@@ -373,6 +374,23 @@ service under WSL. Set `INTERNAL_API_HOST` in `.env` to narrow the bind to one
 address (e.g. `127.0.0.1` when the caller shares that network namespace, or
 the host address the caller can actually reach). Default and WSL behaviour
 are unchanged.
+
+**Internal APIs over TLS** (opt-in): set `INTERNAL_API_TLS_CERT` and
+`INTERNAL_API_TLS_KEY` on pbx-core and the transcriber, and both serve HTTPS
+on the same ports, so the token is no longer sent in clear. Both services
+take the same pair, and every caller must switch with them: a plain-HTTP
+caller of an HTTPS server (or the reverse) fails, with no fallback.
+1. Make a certificate for the address callers use, with the host's IP in the
+   name, and keep the key `0600`:
+   `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout internal-key.pem -out internal-cert.pem -days 3650 -subj /CN=parley-internal -addext "subjectAltName=IP:<RTPENGINE_PUBLIC_IP>"`
+2. Mount the two files into pbx-core and the transcriber, and set the two variables there.
+3. In controller-backend, pbx-core and the transcriber, set `NODE_EXTRA_CA_CERTS` to the certificate (Node then trusts it as well as the system store).
+4. Switch the URLs to `https://`: `PBX_BASE_URL` and `TRANSCRIBER_URL` (controller-backend), `PBX_STATUS_URL` (transcriber), `TRANSCRIBER_POKE_URL` (pbx-core).
+
+`docker-compose.yml` doesn't do any of this yet, so the defaults stay plain
+HTTP. The helper that reads the pair is in `pbx-core/src/internalAuth.ts`
+and `transcriber/src/internalAuth.ts`, which are kept identical. Not yet
+verified in the running stack (see the PR).
 
 **Trust the CA on each device** (once per device):
 - **iPad / iPhone**: open `http://<host>:8080/ca.crt` in Safari and allow

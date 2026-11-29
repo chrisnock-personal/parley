@@ -13,9 +13,10 @@
 // transcribed groups, so toggling Transcribe needs no re-tapping. Utterances
 // go to the shared whisper-server one at a time (whisper.ts) and land in
 // intercom_transcript_lines attributed to the speaker.
-import { createServer } from 'http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'http';
+import { createServer as createTlsServer } from 'https';
 import { config } from './config';
-import { hasBearer } from './internalAuth';
+import { hasBearer, internalTlsOptions } from './internalAuth';
 import { MemberTap, Utterance } from './tap';
 import { transcribe } from './whisper';
 import { displayName, insertLine, transcribedGroups } from './db';
@@ -118,7 +119,7 @@ async function tick() {
 
 // GET /talking -> { talking: [{ group, extension }] }: who's speaking now.
 // POST /poke -> 204: re-read pbx-core's call list now.
-createServer((req, res) => {
+const talkingHandler = (req: IncomingMessage, res: ServerResponse): void => {
   if (!hasBearer(req, config.internalToken)) {
     res.writeHead(401);
     res.end();
@@ -142,8 +143,11 @@ createServer((req, res) => {
   }
   res.writeHead(404);
   res.end();
-}).listen(config.talkingPort, config.talkingHost,
-  () => console.log(`[startup] who's-talking on ${config.talkingHost}:${config.talkingPort}/talking`));
+};
+const talkingTls = internalTlsOptions();
+(talkingTls ? createTlsServer(talkingTls, talkingHandler) : createServer(talkingHandler)).listen(
+  config.talkingPort, config.talkingHost,
+  () => console.log(`[startup] who's-talking on ${config.talkingHost}:${config.talkingPort}/talking${talkingTls ? ' (HTTPS)' : ''}`));
 
 console.log(`[startup] transcriber polling ${config.pbxStatusUrl} every ${config.pollMs}ms, whisper at ${config.whisperUrl}`);
 setInterval(() => void tick(), config.pollMs);
