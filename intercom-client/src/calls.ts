@@ -9,6 +9,7 @@
 // elements just play simultaneously through the OS mixer -no Web Audio
 // mixing needed.
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { DuckGate, FEED_DUCK_FACTOR, FEED_DUCK_HOLD_MS, othersTalking } from './feeds';
 
 // 'icm' is the one direct-intercom slot (both directions) -see App.tsx's
 // handleDirectPress/newRTCSession handler. Group lines are keyed by dial code
@@ -93,6 +94,12 @@ export class CallManager {
   private micId: string | null = null;
   private speakerId: string | null = null;
   private micPresent = false; // the chosen mic is plugged in right now
+  // Playback volume per slot is the listen volume times these factors: read-aloud
+  // ducking (duck()) and feed ducking (setFeedDuck, issue #10).
+  private readAloudFactors = new Map<SlotId, number>();
+  private feedGates = new Map<SlotId, DuckGate>();
+  private feedFactors = new Map<SlotId, number>();
+  private feedTimer: number | null = null;
 
   constructor(private onCallEvent?: (evt: CallEventPayload) => void) {
     navigator.mediaDevices?.addEventListener?.('devicechange', () => { void this.refreshMicPresence(); });
@@ -119,6 +126,7 @@ export class CallManager {
   }
 
   private emit() {
+    this.refreshFeedDucking();
     for (const fn of this.listeners) fn({ ...this.states });
   }
 
@@ -140,7 +148,7 @@ export class CallManager {
     this.applySink(el);
     const st = this.getState(slot);
     el.muted = st.listenMuted;
-    el.volume = st.volume;
+    this.applyVolume(slot);
     return el;
   }
 
@@ -301,15 +309,62 @@ export class CallManager {
   /** Turn a slot's playback down to `factor` of its volume (or back, with
    * 1) without touching the volume setting itself: read-aloud ducking. */
   duck(slot: SlotId, factor: number): void {
+    if (factor >= 1) this.readAloudFactors.delete(slot);
+    else this.readAloudFactors.set(slot, factor);
+    this.applyVolume(slot);
+  }
+
+  /** Feed ducking (issue #10): on, this slot's playback drops to FEED_DUCK_FACTOR
+   * while anyone in another joined group or on a direct call is talking. */
+  setFeedDuck(slot: SlotId, on: boolean): void {
+    if (on) {
+      if (!this.feedGates.has(slot)) this.feedGates.set(slot, new DuckGate(FEED_DUCK_HOLD_MS));
+    } else {
+      this.feedGates.delete(slot);
+      this.feedFactors.delete(slot);
+    }
+    this.refreshFeedDucking();
+    this.applyVolume(slot);
+  }
+
+  /** Playback volume = listen volume x read-aloud ducking x feed ducking. */
+  private applyVolume(slot: SlotId): void {
     const el = this.audioEls.get(slot);
-    if (el) el.volume = Math.min(1, Math.max(0, this.getState(slot).volume * factor));
+    if (!el) return;
+    const factor = (this.readAloudFactors.get(slot) ?? 1) * (this.feedFactors.get(slot) ?? 1);
+    el.volume = Math.min(1, Math.max(0, this.getState(slot).volume * factor));
+  }
+
+  // Works out which feeds should be ducked from the live activity of every
+  // connected slot, and schedules the next check for when a hold runs out.
+  private refreshFeedDucking(): void {
+    const now = Date.now();
+    const talking = Object.keys(this.states).filter((slot) => this.states[slot].status === 'connected' && this.states[slot].active);
+    const audible = (slot: string) => this.getState(slot).volume > 0;
+    let releaseAt = Infinity;
+    for (const [feed, gate] of this.feedGates) {
+      const ducked = gate.update(now, othersTalking(feed, talking, this.feedGates.keys(), audible));
+      if (ducked) releaseAt = Math.min(releaseAt, gate.releaseAt());
+      if (ducked) this.feedFactors.set(feed, FEED_DUCK_FACTOR);
+      else this.feedFactors.delete(feed);
+      this.applyVolume(feed);
+    }
+    if (this.feedTimer !== null) {
+      window.clearTimeout(this.feedTimer);
+      this.feedTimer = null;
+    }
+    if (releaseAt !== Infinity) {
+      this.feedTimer = window.setTimeout(() => {
+        this.feedTimer = null;
+        this.refreshFeedDucking();
+      }, Math.max(0, releaseAt - now) + 1);
+    }
   }
 
   setVolume(slot: SlotId, volume: number): void {
     const v = Math.min(1, Math.max(0, volume));
-    const el = this.audioEls.get(slot);
-    if (el) el.volume = v;
     this.patch(slot, { volume: v });
+    this.applyVolume(slot);
   }
 
   /** Real SIP hold via re-INVITE, not just local mic gating -pbx-core's

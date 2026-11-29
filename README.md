@@ -132,6 +132,15 @@ messages with the browser's own voice: queued so they don't overlap, the
 group's audio ducked to 30% while one is read, and held back while you hold
 Push To Talk. Voice, speed and volume are per device.
 
+**Feed groups** (per device, under the profile menu's *Feed groups*): tick a
+group, such as programme sound or a commentary feed, and its audio drops to 30%
+while anyone in another joined group or on a direct call is talking. It comes
+back up 1.5 s after they stop, so it doesn't flap between words. Tick more than
+one feed: feeds don't duck each other, and a slot turned down to zero isn't
+counted as talking. Only incoming audio counts, so your own talking doesn't
+duck a feed. This is in the client only: the mix on the server is unchanged,
+and nothing is sent to the server.
+
 ![Read aloud on in Production: one message being read, one waiting, and the read-aloud settings in the profile menu](docs/images/04b-read-aloud.png)
 
 ### Recording (SIP-REC)
