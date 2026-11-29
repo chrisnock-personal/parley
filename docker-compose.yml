@@ -213,9 +213,12 @@ services:
       # originates -FreeSWITCH sends its BYEs there (see config.ts ownContact).
       PBX_SIP_HOST:    ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
       PBX_SIP_PORT:    "5063"
-      # SIP over TLS + SDES SRTP on 5061 (#35). The cert is issued by the
-      # internal CA; see scripts/generate-sip-tls-cert.sh and the README TLS
-      # section. Paths are INSIDE the container; SIP_TLS_DIR is the host dir.
+      # SIP over TLS + SDES SRTP on 5061 (#35) is OPT-IN: without SIP_TLS=on
+      # pbx-core starts exactly as before (UDP/TCP 5063, WS 8188). Set both
+      # SIP_TLS=on and SIP_TLS_DIR in .env to enable it; the cert is issued by
+      # the internal CA (scripts/generate-sip-tls-cert.sh, README TLS section).
+      # Paths below are INSIDE the container; SIP_TLS_DIR is the host dir.
+      SIP_TLS:         ${SIP_TLS:-off}
       SIP_TLS_PORT:    ${SIP_TLS_PORT:-5061}
       SIP_TLS_CERT_FILE: /etc/parley/sip-tls/cert.pem
       SIP_TLS_KEY_FILE:  /etc/parley/sip-tls/key.pem
@@ -236,9 +239,10 @@ services:
       PGUSER:     ${PGUSER:-intercom_user}
       PGPASSWORD: ${PGPASSWORD:?set PGPASSWORD in .env}
     volumes:
-      # Internal-CA server cert + key for the SIP/TLS listener (#35). Keep
-      # key.pem mode 0600 on the host; drachtio reads it at start-up.
-      - ${SIP_TLS_DIR:?set SIP_TLS_DIR in .env to the directory with cert.pem/key.pem/ca.pem}:/etc/parley/sip-tls:ro
+      # Internal-CA server cert + key for the optional SIP/TLS listener (#35).
+      # The default directory is harmless when TLS is off; the entrypoint does
+      # not touch it unless SIP_TLS=on. Keep key.pem mode 0600 on the host.
+      - ${SIP_TLS_DIR:-./certs/sip}:/etc/parley/sip-tls:ro
     depends_on:
       - rtpengine
       - freeswitch

@@ -446,8 +446,10 @@ and `transcriber/src/internalAuth.ts`, which are kept identical. Not yet
 verified in the running stack (see the PR).
 
 **SIP/TLS and SRTP for desk phones** ([issue #35](https://github.com/chrisnock-personal/parley/issues/35)):
-pbx-core's drachtio SIP stack listens on TCP **5061** with `sips:` when a
-certificate is mounted. SDES SRTP is **mandatory** there: an INVITE (or
+pbx-core's drachtio SIP stack can listen on TCP **5061** with `sips:` when
+`SIP_TLS=on` is set in `.env`. It is **off by default**: without that flag
+existing installs keep their UDP/TCP 5063 and WS 8188 listeners and need no
+certificate. Where enabled, SDES SRTP is **mandatory**: an INVITE (or
 re-INVITE) with plain `RTP/AVP` is rejected with 488. rtpengine terminates the
 SRTP at that edge and offers plain RTP to FreeSWITCH, so the existing UDP
 `intercom` profile and browser/WebRTC clients are unchanged. A `sips:` SIP-REC
@@ -459,14 +461,17 @@ involved.
    (`SIP_TLS_DNS` sets the certificate's DNS name, default `parley.local`).
    The script writes `ca.pem`, `ca.key`, `cert.pem` and a `0600` `key.pem`.
    Keep `ca.key` on this host; it is never mounted into a container.
-2. Set `SIP_TLS_DIR=<that directory>` in `.env` (optional: `SIP_TLS_PORT` if
-   5061 is already used). `docker-compose.yml` mounts it read-only into
-   pbx-core; drachtio refuses to start if the files are missing or unreadable.
+2. Set `SIP_TLS=on` and `SIP_TLS_DIR=<that directory>` in `.env` (optional:
+   `SIP_TLS_PORT` if 5061 is already used). `docker-compose.yml` mounts the
+   directory read-only into pbx-core; with `SIP_TLS=on`, drachtio refuses to
+   start if the files are missing or unreadable, and logs one line at every
+   start saying whether the listener is on or off. Leave `SIP_TLS` unset to
+   keep the old, non-TLS start-up path.
 3. Trust `ca.pem` on each SIP/TLS phone and configure it for `sips:`,
    TLS 1.2+ and SRTP — SDES (`RTP/SAVP` with `a=crypto`) is the expected
    shape; a DTLS-SRTP offer is also accepted and terminated by rtpengine.
-   Signalling to the browser
-   remains WSS through nginx; no browser change is needed.
+   Signalling to the browser remains WSS through nginx; no browser change is
+   needed.
 4. Verify after restart: `ss -ltnp | grep 5061`, TLS handshake with
    `openssl s_client -connect <host>:5061 -tls1_2 -CAfile ca.pem`, and a
    test INVITE with and without `a=crypto`. A plain UDP INVITE to 5061 is not
