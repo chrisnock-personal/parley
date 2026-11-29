@@ -35,6 +35,7 @@ function stub(rel, overrides) {
 }
 
 let canModerate = true;
+let muteRows = [];
 const setCalls = [];
 const audits = [];
 fakeConfig();
@@ -66,7 +67,10 @@ stub('services/pbxCoreService.ts', {
 stub('services/auditService.ts', { audit: async (...args) => { audits.push(args); } });
 stub('services/muteDeps.ts', {
   muteDeps: {
-    query: async () => ({ rows: [], rowCount: 1 }),
+    query: async (sql) => {
+      if (sql.includes('FROM intercom_group_mutes')) return { rows: muteRows };
+      return { rows: [], rowCount: 1 };
+    },
     setMute: async (...args) => { setCalls.push(args); return { applied: 1 }; },
     listLiveMembers: async () => [],
     transaction: async (fn) => fn(async () => ({ rows: [], rowCount: 1 })),
@@ -123,4 +127,25 @@ test('a moderator cannot mute themselves or someone outside the group', async ()
   assert.equal((await post({ extension: '9999', muted: true })).status, 404);
   assert.deepEqual(setCalls, []);
   assert.deepEqual(audits, []);
+});
+
+test('a moderator cannot unmute a Director mute', async () => {
+  canModerate = true;
+  muteRows = [{ muted_by: 'the Director' }];
+  setCalls.length = 0; audits.length = 0;
+  const r = await post({ extension: '1002', muted: false });
+  assert.equal(r.status, 403);
+  assert.deepEqual(setCalls, []);
+  assert.deepEqual(audits, []);
+});
+
+test('a moderator unmutes someone they muted themselves', async () => {
+  canModerate = true;
+  muteRows = [{ muted_by: 'Moderator Alice (1001)' }];
+  setCalls.length = 0; audits.length = 0;
+  const r = await post({ extension: '1002', muted: false });
+  assert.equal(r.status, 200);
+  assert.deepEqual(setCalls, [['floor-a', '1002', false, 'Moderator Alice (1001)']]);
+  assert.equal(audits.length, 1);
+  assert.deepEqual(audits[0][4], { member: 'Bob', muted: false, moderator: 'Alice (1001)' });
 });

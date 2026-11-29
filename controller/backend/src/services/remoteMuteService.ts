@@ -79,12 +79,30 @@ function savedOf(v: SavedMute[] | string): SavedMute[] {
   return typeof v === 'string' ? JSON.parse(v) as SavedMute[] : v ?? [];
 }
 
+/** A moderator may unmute only someone they muted themselves. A Director
+ * mute or a bulk mute stays binding until the Director undoes it. */
+export async function moderatorCanUnmute(deps: MuteDeps, p: {
+  groupId: string; extension: string; label: string;
+}): Promise<boolean> {
+  const { rows } = await deps.query<{ muted_by: string }>(
+    `SELECT muted_by FROM intercom_group_mutes WHERE group_id = $1 AND extension = $2`,
+    [p.groupId, p.extension]);
+  return rows[0]?.muted_by === p.label;
+}
+
 /** Mute every member of a group except the named people, saving a snapshot
- * for a one-step undo. pbx-core is called after the DB commit; a failure
- * there is reported (and the 60 s DB sync will pick the change up anyway). */
+ * for a one-step undo. Only one bulk mute can be active per group: starting
+ * another before Undo would overwrite the original snapshot. pbx-core is
+ * called after the DB commit; a failure there is reported (and the 60 s DB
+ * sync will pick the change up anyway). */
 export async function applyBulkMute(deps: MuteDeps, p: {
   groupId: string; group: string; except: string[]; actor: string; by: string;
 }): Promise<{ targets: string[]; spared: string[]; saved: number; failed: string[] }> {
+  const active = await deps.query<{ group_id: string }>(
+    `SELECT group_id FROM intercom_group_bulk_mutes WHERE group_id = $1`, [p.groupId]);
+  if (active.rows.length) {
+    throw createError('Undo the current bulk mute before starting another', 409);
+  }
   const members = await loadMembers(deps, p.groupId, p.group);
   const plan = planBulkMute(members, p.except);
   if (plan.unknown.length) {
