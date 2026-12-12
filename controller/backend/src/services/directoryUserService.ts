@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { query, queryOne } from '../db/pool';
 import { createError } from '../middleware/errorHandler';
+import { assertDirectoryPassword } from './directoryPassword';
 
 // Must match pbx-core's SIP_REALM (src/digestAuth.ts) -separate
 // deployables, no shared code between them, same convention as
@@ -104,6 +105,7 @@ export async function createDirectoryUser(
 ): Promise<DirectoryUser> {
   const { name, extension, password } = fields;
   if (!name || !extension || !password) throw createError('name, extension, and password are required', 400);
+  assertDirectoryPassword(password);
   await assertExtensionAvailable(extension);
 
   const hash = await bcrypt.hash(password, 12);
@@ -154,7 +156,7 @@ export async function deleteDirectoryUser(id: string): Promise<void> {
 }
 
 export async function resetPassword(id: string, password: string): Promise<void> {
-  if (!password || password.length < 4) throw createError('password must be at least 4 characters', 400);
+  assertDirectoryPassword(password);
   const current = await getDirectoryUser(id); // need the extension for sip_ha1 -see computeSipHa1
   const hash = await bcrypt.hash(password, 12);
   const ha1 = computeSipHa1(current.extension, password);
