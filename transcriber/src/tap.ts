@@ -19,6 +19,7 @@ import { config } from './config';
 import { g711To16k, SAMPLE_RATE } from './audio';
 import { G722Decoder } from './g722';
 import { rtpPayload } from './rtp';
+import { isFromSource, MediaSource, negotiatedSource } from './mediaSource';
 import { Segmenter, Utterance } from './segmenter';
 
 export type { Utterance } from './segmenter';
@@ -42,6 +43,9 @@ export class MemberTap {
   private sock = dgram.createSocket('udp4');
   private toTag: string | null = null;
   private codec: Codec | null = null;
+  /** rtpengine's media address and port: the only sender we accept (#67). */
+  private source: MediaSource | null = null;
+  private warnedForeign = false;
   private opus: Decoder | null = null;
   private g722: G722Decoder | null = null;
   private segmenter: Segmenter;
@@ -69,6 +73,10 @@ export class MemberTap {
     this.toTag = req['to-tag'];
     this.codec = pickCodec(req.sdp);
     if (!this.codec) throw new Error(`no Opus, G.722 or G.711 on offer: ${req.sdp.match(/^m=.*$/m)?.[0]}`);
+    // Without rtpengine's address we cannot tell its packets from anyone
+    // else's, so refuse to tap rather than accept packets from any sender.
+    this.source = negotiatedSource(req.sdp);
+    if (!this.source) throw new Error('no media address in subscribe request');
     if (this.codec.kind === 'opus') this.opus = new Decoder({ channels: 1, sample_rate: SAMPLE_RATE });
     if (this.codec.kind === 'g722') this.g722 = new G722Decoder();
 
@@ -89,11 +97,21 @@ export class MemberTap {
     });
     if (ans.result !== 'ok') throw new Error(`subscribe answer: ${ans['error-reason'] || ans.result}`);
 
-    this.sock.on('message', (msg) => this.onRtp(msg));
+    this.sock.on('message', (msg, from) => this.onRtp(msg, from));
   }
 
-  private onRtp(msg: Buffer) {
+  private onRtp(msg: Buffer, from: { address: string; port: number }) {
     if (this.stopped) return;
+    // Only rtpengine's own media is ours to decode (#67). Anything else on
+    // the LAN that reaches the port is dropped; warn once so a mismatch in
+    // the advertised address shows up in the log instead of as silence.
+    if (!this.source || !isFromSource(this.source, from)) {
+      if (!this.warnedForeign) {
+        this.warnedForeign = true;
+        console.warn(`tap ${this.callId}: dropping RTP from ${from.address}:${from.port} (expected ${this.source?.address}:${this.source?.port})`);
+      }
+      return;
+    }
     // All header reads are bounded in rtpPayload: a truncated CSRC list or
     // extension must not throw out of this UDP callback and kill the process.
     const payload = rtpPayload(msg);
