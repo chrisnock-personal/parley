@@ -43,6 +43,10 @@ async function main() {
   await seedDemoData();
 
   const app = express();
+  // #66: nginx is the only hop in front of the API and adds the real client
+  // address to X-Forwarded-For. Trust that one hop, so req.ip (used by the
+  // login throttle) is the client, not nginx.
+  app.set('trust proxy', 1);
   const server = http.createServer(app);
   // CORS only for an explicitly named origin; '*' with credentials would
   // let any website the user visits call the API with their session.

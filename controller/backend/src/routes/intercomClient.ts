@@ -2,6 +2,7 @@
 import express, { Router } from 'express';
 import config from '../config';
 import { requireIntercomClientAuth, signIntercomClientToken } from '../middleware/intercomClientSession';
+import { LoginThrottle, sendLoginLocked } from '../middleware/loginThrottle';
 import { authenticateDirectoryUser, avatarVersions, getAvatar, getDirectoryUser, listButtons, listDirectoryUsers, setAvatar, setButtonPrefs } from '../services/directoryUserService';
 import { getSettings } from '../services/settingsService';
 import { audit } from '../services/auditService';
@@ -20,12 +21,26 @@ import { findSummary, listSummaries, summarySourceLines } from '../services/summ
 import { summaryIsCurrent, summaryLabel } from '../services/shiftTimes';
 
 const router = Router();
+// #66: guesses against client logins are throttled per address and per extension.
+const clientLogins = new LoginThrottle('client');
 
 router.post('/login', async (req, res, next) => {
   try {
     const { extension, password } = req.body ?? {};
     if (!extension || !password) return res.status(400).json({ error: 'extension and password are required' });
-    const user = await authenticateDirectoryUser(extension, password);
+    const ip = req.ip ?? 'unknown';
+    const wait = clientLogins.retryAfter(ip, extension);
+    if (wait > 0) return sendLoginLocked(res, wait);
+    let user;
+    try {
+      user = await authenticateDirectoryUser(extension, password);
+    } catch (err) {
+      if ((err as { statusCode?: number }).statusCode === 401) {
+        if (clientLogins.failed(ip, extension)) console.warn(`[login] client sign-ins locked after repeated failures (ip ${ip})`);
+      }
+      throw err;
+    }
+    clientLogins.succeeded(extension);
     const token = signIntercomClientToken({ id: user.id, extension: user.extension, name: user.name });
     // Set for parity with the console's cookie pattern; the intercom client
     // page itself relies on the returned token (sessionStorage + Bearer),

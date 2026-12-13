@@ -4,14 +4,30 @@ import { authenticate, changePassword } from '../services/userService';
 import { signToken, requireAuth } from '../middleware/session';
 import { audit } from '../services/auditService';
 import { forgetConsoleUser } from '../services/sessionCheck';
+import { LoginThrottle, sendLoginLocked } from '../middleware/loginThrottle';
 import config from '../config';
 
 const router = Router();
+// #66: guesses against console logins (admins included) are throttled per
+// address and per account.
+const consoleLogins = new LoginThrottle('console');
 
 router.post('/login', async (req, res, next) => {
+  const { email, password } = req.body ?? {};
+  const ip = req.ip ?? 'unknown';
+  const wait = consoleLogins.retryAfter(ip, email);
+  if (wait > 0) return sendLoginLocked(res, wait);
   try {
-    const { email, password } = req.body ?? {};
-    const user = await authenticate(email, password);
+    let user;
+    try {
+      user = await authenticate(email, password);
+    } catch (err) {
+      if ((err as { statusCode?: number }).statusCode === 401) {
+        if (consoleLogins.failed(ip, email)) console.warn(`[login] console sign-ins locked after repeated failures (ip ${ip})`);
+      }
+      throw err;
+    }
+    consoleLogins.succeeded(email);
     const token = signToken({ id: user.id, email: user.email, role: user.role });
     res.cookie('intercom_session', token, {
       httpOnly: true, sameSite: 'lax', secure: config.nodeEnv === 'production',
