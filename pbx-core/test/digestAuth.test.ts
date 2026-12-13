@@ -30,9 +30,10 @@ function fakeRes() {
   };
 }
 
-function fakeReq(authorization: string | undefined, source = '10.0.0.5') {
+function fakeReq(authorization: string | undefined, source = '10.0.0.5', protocol = 'udp') {
   return {
     method: 'REGISTER',
+    protocol,
     source_address: source,
     source_port: 5060,
     get: (name: string) => (name === 'Authorization' ? authorization : undefined),
@@ -40,9 +41,9 @@ function fakeReq(authorization: string | undefined, source = '10.0.0.5') {
 }
 
 /** Sends an unauthenticated REGISTER and returns the nonce from the challenge. */
-async function freshNonce(source = '10.0.0.5'): Promise<string> {
+async function freshNonce(source = '10.0.0.5', protocol = 'udp'): Promise<string> {
   const res = fakeRes();
-  const ok = await requireDigestAuth(fakeReq(undefined, source), res, 'REGISTER');
+  const ok = await requireDigestAuth(fakeReq(undefined, source, protocol), res, 'REGISTER');
   assert.equal(ok, null);
   const header = res.last().body.headers['WWW-Authenticate'] as string;
   const m = /nonce="([^"]+)"/.exec(header);
@@ -61,10 +62,15 @@ function authorization(ext: string, nonce: string, nc: number, ha1: string): str
 }
 
 /** One full attempt: a fresh challenge, then a credential with the given HA1. */
-async function attempt(ext: string, ha1: string, source = '10.0.0.5'): Promise<{ ok: string | null; res: ReturnType<typeof fakeRes> }> {
-  const nonce = await freshNonce(source);
+async function attempt(
+  ext: string,
+  ha1: string,
+  source = '10.0.0.5',
+  protocol = 'udp',
+): Promise<{ ok: string | null; res: ReturnType<typeof fakeRes> }> {
+  const nonce = await freshNonce(source, protocol);
   const res = fakeRes();
-  const ok = await requireDigestAuth(fakeReq(authorization(ext, nonce, 1, ha1), source), res, 'REGISTER');
+  const ok = await requireDigestAuth(fakeReq(authorization(ext, nonce, 1, ha1), source, protocol), res, 'REGISTER');
   return { ok, res };
 }
 
@@ -117,6 +123,36 @@ test('thirty failures from one source lock that source for every extension (#64)
 
   const fromOtherSource = await attempt('bob', HA1.bob, '10.8.8.8');
   assert.equal(fromOtherSource.ok, 'bob', 'other sources are not locked');
+});
+
+// Review of #68 (and #17): browsers reach pbx-core over /ws through nginx, so
+// every browser client shows the same source address. One bad guesser must not
+// lock them all out.
+test('failures over WebSocket through the browser proxy do not lock the shared proxy address', async () => {
+  const PROXY = '172.20.0.2';
+  // 40 wrong passwords spread over ten extensions: each extension stays under its own limit.
+  for (let i = 0; i < 40; i++) {
+    const { ok } = await attempt(`e${i % 10}`, WRONG_HA1, PROXY, 'ws');
+    assert.equal(ok, null);
+  }
+  // Two extensions sharing that proxy address: the right password still works for each.
+  const alice = await attempt('alice', HA1.alice, PROXY, 'ws');
+  assert.equal(alice.ok, 'alice', 'a browser client behind the proxy is not locked out');
+  const bob = await attempt('bob', HA1.bob, PROXY, 'ws');
+  assert.equal(bob.ok, 'bob', 'a second browser client behind the same proxy is not locked out');
+});
+
+test('the per-extension limit still applies to WebSocket clients behind the proxy', async () => {
+  const PROXY = '172.20.0.2';
+  for (let i = 0; i < 10; i++) {
+    const { ok, res } = await attempt('alice', WRONG_HA1, PROXY, 'ws');
+    assert.equal(ok, null);
+    assert.equal(res.last().status, 403);
+  }
+  const locked = await attempt('alice', HA1.alice, PROXY, 'ws');
+  assert.equal(locked.ok, null, 'alice is locked after ten failures, even through the proxy');
+  const other = await attempt('bob', HA1.bob, PROXY, 'ws');
+  assert.equal(other.ok, 'bob', 'other extensions behind the proxy are not affected');
 });
 
 test('the nonce table never grows past its cap (#65)', async () => {

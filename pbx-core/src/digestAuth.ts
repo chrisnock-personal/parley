@@ -96,6 +96,15 @@ function recordFailure(key: string, limit: number, now: number): void {
 function extensionKey(extension: string): string { return `ext:${extension}`; }
 function sourceKey(source: string): string { return `src:${source}`; }
 
+// Browser clients reach pbx-core over WebSocket through nginx's /ws proxy, so
+// all of them arrive from the same proxy address. Counting failures per source
+// on those connections would let one bad guesser lock out every browser client
+// (review of #68 and #17). So the per-source limit covers only UDP/TCP/TLS
+// sources. The per-extension limit still applies on every transport.
+function countsAsSource(protocol: string): boolean {
+  return protocol !== 'ws' && protocol !== 'wss';
+}
+
 /** Test hooks: stub the HA1 lookup, and look at the table sizes. */
 export function __setHa1LookupForTests(fn: (extension: string) => Promise<string | null>): void {
   ha1Lookup = fn;
@@ -182,17 +191,19 @@ export async function requireDigestAuth(req: any, res: any, mode: 'REGISTER' | '
 
   const extension = username.toLowerCase();
   const source = String(req.source_address ?? 'unknown');
-  if (isLocked(extensionKey(extension), now) || isLocked(sourceKey(source), now)) {
+  const bySource = countsAsSource(String(req.protocol ?? ''));
+  if (isLocked(extensionKey(extension), now) || (bySource && isLocked(sourceKey(source), now))) {
     res.send(403, 'Forbidden'); // locked out -same response as a bad password
     return null;
   }
 
   // #64: a failed attempt burns its nonce, so each guess needs a fresh
-  // challenge, and it counts against the extension and the source.
+  // challenge, and it counts against the extension (and the source, unless
+  // the request came over WebSocket through the browser proxy).
   const fail = (): void => {
     nonces.delete(nonce);
     recordFailure(extensionKey(extension), MAX_FAILURES_PER_EXTENSION, now);
-    recordFailure(sourceKey(source), MAX_FAILURES_PER_SOURCE, now);
+    if (bySource) recordFailure(sourceKey(source), MAX_FAILURES_PER_SOURCE, now);
     res.send(403, 'Forbidden');
   };
 
