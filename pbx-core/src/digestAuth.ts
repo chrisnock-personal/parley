@@ -19,12 +19,103 @@ import { getHa1 } from './db';
 const REALM = config.sipRealm;
 const NONCE_TTL_MS = 5 * 60 * 1000; // comfortably longer than a REGISTER refresh cycle
 
+// #65: unauthenticated challenges cannot grow the nonce table without limit.
+// When it is full the oldest nonce goes first, and expired ones are pruned on
+// a timer, not on every challenge.
+const MAX_NONCES = 10_000;
+// #64: failed credentials are counted per extension and per source address.
+// Too many failures locks that extension, or that source, for LOCKOUT_MS.
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+const MAX_FAILURES_PER_EXTENSION = 10;
+const MAX_FAILURES_PER_SOURCE = 30;
+const LOCKOUT_MS = 15 * 60 * 1000;
+const MAX_TRACKED_KEYS = 10_000;
+const PRUNE_INTERVAL_MS = 30 * 1000;
+
 interface NonceEntry { createdAt: number; lastNc: number; }
+// A Map keeps insertion order, and nonces are inserted in creation order, so
+// the oldest nonce is always the first key.
 const nonces = new Map<string, NonceEntry>();
 
-function sweepNonces(): void {
+interface Strikes { windowStart: number; count: number; lockedUntil: number; }
+const strikes = new Map<string, Strikes>();
+
+// Let a test swap the HA1 lookup for a stub. Production uses the database.
+let ha1Lookup: (extension: string) => Promise<string | null> = getHa1;
+
+function pruneNonces(now: number): void {
+  for (const [n, e] of nonces) {
+    if (now - e.createdAt <= NONCE_TTL_MS) break; // the rest are newer
+    nonces.delete(n);
+  }
+}
+
+function pruneStrikes(now: number): void {
+  for (const [key, s] of strikes) {
+    if (s.lockedUntil <= now && now - s.windowStart > FAILURE_WINDOW_MS) strikes.delete(key);
+  }
+}
+
+function pruneTimer(): void {
   const now = Date.now();
-  for (const [n, e] of nonces) if (now - e.createdAt > NONCE_TTL_MS) nonces.delete(n);
+  pruneNonces(now);
+  pruneStrikes(now);
+}
+
+setInterval(pruneTimer, PRUNE_INTERVAL_MS).unref();
+
+function freshNonce(now: number): string {
+  while (nonces.size >= MAX_NONCES) nonces.delete(nonces.keys().next().value as string);
+  const nonce = crypto.randomBytes(16).toString('hex');
+  nonces.set(nonce, { createdAt: now, lastNc: 0 });
+  return nonce;
+}
+
+function liveNonce(nonce: string, now: number): NonceEntry | undefined {
+  const entry = nonces.get(nonce);
+  if (!entry) return undefined;
+  if (now - entry.createdAt > NONCE_TTL_MS) { nonces.delete(nonce); return undefined; }
+  return entry;
+}
+
+function isLocked(key: string, now: number): boolean {
+  const s = strikes.get(key);
+  return s !== undefined && s.lockedUntil > now;
+}
+
+function recordFailure(key: string, limit: number, now: number): void {
+  let s = strikes.get(key);
+  if (!s || now - s.windowStart > FAILURE_WINDOW_MS) s = { windowStart: now, count: 0, lockedUntil: 0 };
+  s.count += 1;
+  if (s.count >= limit) s.lockedUntil = now + LOCKOUT_MS;
+  strikes.delete(key); // re-insert, so the least recently failed key is evicted first
+  strikes.set(key, s);
+  while (strikes.size > MAX_TRACKED_KEYS) strikes.delete(strikes.keys().next().value as string);
+}
+
+function extensionKey(extension: string): string { return `ext:${extension}`; }
+function sourceKey(source: string): string { return `src:${source}`; }
+
+// Browser clients reach pbx-core over WebSocket through nginx's /ws proxy, so
+// all of them arrive from the same proxy address. Counting failures per source
+// on those connections would let one bad guesser lock out every browser client
+// (review of #68 and #17). So the per-source limit covers only UDP/TCP/TLS
+// sources. The per-extension limit still applies on every transport.
+function countsAsSource(protocol: string): boolean {
+  return protocol !== 'ws' && protocol !== 'wss';
+}
+
+/** Test hooks: stub the HA1 lookup, and look at the table sizes. */
+export function __setHa1LookupForTests(fn: (extension: string) => Promise<string | null>): void {
+  ha1Lookup = fn;
+}
+export function __digestStateForTests(): { nonces: number; strikes: number } {
+  return { nonces: nonces.size, strikes: strikes.size };
+}
+export function __resetDigestStateForTests(): void {
+  nonces.clear();
+  strikes.clear();
+  ha1Lookup = getHa1;
 }
 
 function md5(s: string): string {
@@ -49,9 +140,7 @@ interface ChallengeOpts {
 }
 
 function sendChallenge(res: any, opts: ChallengeOpts): void {
-  sweepNonces();
-  const nonce = crypto.randomBytes(16).toString('hex');
-  nonces.set(nonce, { createdAt: Date.now(), lastNc: 0 });
+  const nonce = freshNonce(Date.now());
   const staleParam = opts.stale ? ', stale=true' : '';
   res.send(opts.status, {
     headers: {
@@ -90,7 +179,8 @@ export async function requireDigestAuth(req: any, res: any, mode: 'REGISTER' | '
   }
   if (realm !== REALM) { res.send(403, 'Unknown realm'); return null; }
 
-  const entry = nonces.get(nonce);
+  const now = Date.now();
+  const entry = liveNonce(nonce, now);
   if (!entry) { sendChallenge(res, { ...challenge, stale: true }); return null; } // expired/unknown -silently retryable by the client, no re-prompt for credentials
   const ncNum = parseInt(nc, 16);
   if (!Number.isFinite(ncNum) || ncNum <= entry.lastNc) {
@@ -100,12 +190,29 @@ export async function requireDigestAuth(req: any, res: any, mode: 'REGISTER' | '
   }
 
   const extension = username.toLowerCase();
-  const ha1 = await getHa1(extension);
-  if (!ha1) { res.send(403, 'Forbidden'); return null; } // unknown/disabled extension or no SIP credential set -same response as a bad password, to avoid distinguishing "exists" from "doesn't"
+  const source = String(req.source_address ?? 'unknown');
+  const bySource = countsAsSource(String(req.protocol ?? ''));
+  if (isLocked(extensionKey(extension), now) || (bySource && isLocked(sourceKey(source), now))) {
+    res.send(403, 'Forbidden'); // locked out -same response as a bad password
+    return null;
+  }
+
+  // #64: a failed attempt burns its nonce, so each guess needs a fresh
+  // challenge, and it counts against the extension (and the source, unless
+  // the request came over WebSocket through the browser proxy).
+  const fail = (): void => {
+    nonces.delete(nonce);
+    recordFailure(extensionKey(extension), MAX_FAILURES_PER_EXTENSION, now);
+    if (bySource) recordFailure(sourceKey(source), MAX_FAILURES_PER_SOURCE, now);
+    res.send(403, 'Forbidden');
+  };
+
+  const ha1 = await ha1Lookup(extension);
+  if (!ha1) { fail(); return null; } // unknown/disabled extension or no SIP credential set -same response as a bad password, to avoid distinguishing "exists" from "doesn't"
 
   const ha2 = md5(`${req.method}:${uri}`);
   const expected = md5(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`);
-  if (expected !== response.toLowerCase()) { res.send(403, 'Forbidden'); return null; }
+  if (expected !== response.toLowerCase()) { fail(); return null; }
 
   entry.lastNc = ncNum; // accept, and require strictly-increasing nc on this nonce's next use
   return extension;

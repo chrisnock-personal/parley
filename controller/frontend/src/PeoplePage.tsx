@@ -102,7 +102,7 @@ function NewPerson({ onCreated, onCancel, onError }: { onCreated: (id: string) =
       <p className="c-help">They log in to the intercom client with their extension and this password.</p>
       <label className="c-field">Name<input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Alice Chen" required autoFocus /></label>
       <label className="c-field">Extension<input value={extension} onChange={(e) => setExtension(e.target.value)} placeholder="e.g. 2009" required /></label>
-      <label className="c-field">Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={4} /></label>
+      <label className="c-field">Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} /></label>
       <div className="c-actions">
         <button className="c-btn primary" type="submit" disabled={busy}>{busy ? 'Adding…' : 'Add person'}</button>
         <button className="c-btn" type="button" onClick={onCancel}>Cancel</button>
@@ -213,7 +213,7 @@ function PersonDetail({ user, users, groups, online, canEdit, isAdmin, onChanged
 
       {resetting && (
         <form className="c-inline-form" onSubmit={(e) => { e.preventDefault(); void run(() => api.resetDirectoryUserPassword(user.id, newPassword), 'Password changed.').then(() => { setResetting(false); setNewPassword(''); }); }}>
-          <label className="c-field c-grow">New password<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={4} autoFocus /></label>
+          <label className="c-field c-grow">New password<input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={8} autoFocus /></label>
           <button className="c-btn primary" type="submit" disabled={busy}>Set password</button>
           <button className="c-btn" type="button" onClick={() => setResetting(false)}>Cancel</button>
         </form>
