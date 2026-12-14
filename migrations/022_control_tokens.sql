@@ -11,7 +11,7 @@
 CREATE TABLE intercom_control_tokens (
     id                  TEXT PRIMARY KEY,
     name                TEXT NOT NULL,
-    directory_user_id   TEXT NOT NULL REFERENCES intercom_directory_users(id) ON DELETE CASCADE,
+    directory_user_id   UUID NOT NULL REFERENCES intercom_directory_users(id) ON DELETE CASCADE,
     token_hash          TEXT NOT NULL UNIQUE,
     scopes              TEXT[] NOT NULL,
     allowed_groups      TEXT[] NOT NULL,
