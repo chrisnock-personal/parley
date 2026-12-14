@@ -6,7 +6,9 @@ import { pool } from './pool';
 // NB: path depth is container-layout-specific. The image places dist/ and
 // migrations/ both directly under /app (see Containerfile), so from
 // dist/db/migrate.js it's two levels up to /app, then into migrations/.
-const MIGRATIONS_DIR = path.join(__dirname, '../../migrations');
+// Tests may point at a directory containing a migration prefix (for example
+// 001-021) so they can exercise the real upgrade path on a scratch database.
+const MIGRATIONS_DIR = process.env.MIGRATIONS_DIR || path.join(__dirname, '../../migrations');
 
 export async function runMigrations(): Promise<void> {
   const client = await pool.connect();
