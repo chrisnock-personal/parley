@@ -23,6 +23,7 @@ import { summaryIsCurrent, summaryLabel } from '../services/shiftTimes';
 const router = Router();
 // #66: guesses against client logins are throttled per address and per extension.
 const clientLogins = new LoginThrottle('client');
+const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
 router.post('/login', async (req, res, next) => {
   try {
@@ -37,10 +38,12 @@ router.post('/login', async (req, res, next) => {
     } catch (err) {
       if ((err as { statusCode?: number }).statusCode === 401) {
         // #72: a started lock is audited, so it is visible in the console's
-        // log viewer and not only in the container log.
+        // log viewer and not only in the container log. entity_id is a UUID
+        // column, so the nil UUID stands in and the extension goes in metadata.
         if (clientLogins.failed(ip, extension)) {
           console.warn(`[login] client sign-ins locked after repeated failures (ip ${ip})`);
-          await audit('system', 'directory_user', String(extension ?? 'unknown'), 'lockout', { scope: 'client', ip });
+          await audit('system', 'directory_user', NIL_UUID, 'lockout',
+            { scope: 'client', ip, account: String(extension ?? 'unknown').slice(0, 254) });
         }
       }
       throw err;

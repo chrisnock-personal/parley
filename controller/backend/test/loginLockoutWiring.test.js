@@ -101,8 +101,11 @@ test('ten wrong passwords lock the account; the right one works again after the 
   assert.equal(lockouts.length, 1, 'one lockout row for the started lock');
   assert.equal(lockouts[0][0], 'system');
   assert.equal(lockouts[0][1], 'user');
-  assert.equal(lockouts[0][2], admin.email);
+  // entity_id is a UUID column: the nil UUID stands in, the account goes in metadata.
+  // (loginLockoutAudit.test.js checks the real insert against Postgres.)
+  assert.equal(lockouts[0][2], '00000000-0000-0000-0000-000000000000');
   assert.equal(lockouts[0][4].scope, 'console');
+  assert.equal(lockouts[0][4].account, admin.email);
 
   // The eleventh attempt has the right password and is still locked out.
   const locked = await login('right-password');
