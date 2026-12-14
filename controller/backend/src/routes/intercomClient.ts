@@ -36,7 +36,12 @@ router.post('/login', async (req, res, next) => {
       user = await authenticateDirectoryUser(extension, password);
     } catch (err) {
       if ((err as { statusCode?: number }).statusCode === 401) {
-        if (clientLogins.failed(ip, extension)) console.warn(`[login] client sign-ins locked after repeated failures (ip ${ip})`);
+        // #72: a started lock is audited, so it is visible in the console's
+        // log viewer and not only in the container log.
+        if (clientLogins.failed(ip, extension)) {
+          console.warn(`[login] client sign-ins locked after repeated failures (ip ${ip})`);
+          await audit('system', 'directory_user', String(extension ?? 'unknown'), 'lockout', { scope: 'client', ip });
+        }
       }
       throw err;
     }

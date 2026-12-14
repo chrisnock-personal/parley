@@ -23,7 +23,12 @@ router.post('/login', async (req, res, next) => {
       user = await authenticate(email, password);
     } catch (err) {
       if ((err as { statusCode?: number }).statusCode === 401) {
-        if (consoleLogins.failed(ip, email)) console.warn(`[login] console sign-ins locked after repeated failures (ip ${ip})`);
+        // #72: a started lock is audited, so it is visible in the console's
+        // log viewer and not only in the container log.
+        if (consoleLogins.failed(ip, email)) {
+          console.warn(`[login] console sign-ins locked after repeated failures (ip ${ip})`);
+          await audit('system', 'user', String(email ?? 'unknown'), 'lockout', { scope: 'console', ip });
+        }
       }
       throw err;
     }

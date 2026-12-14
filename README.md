@@ -659,6 +659,11 @@ patches/
   plaintext -see `migrations/011_directory_user_sip_auth.sql`). A directory
   user created or password-reset before this migration, or whose extension
   was changed since, needs a password reset (People -> **Reset password**) before they can register again.
+- **Directory passwords have an 8-character minimum for new passwords only**
+  (issue #64): the People page and the API refuse to save a shorter one, but
+  a user who already had 1-7 characters when the check landed keeps it, on
+  the intercom-client login and on SIP. Ask them to reset it (People ->
+  **Reset password**); a reset enforces the minimum.
 - **Endpoint REST API tokens**: `controller-backend` sends `Authorization:
   Bearer <token>` on every call to an endpoint's `rest_url` when one is set
   (`POST /endpoints/:id/regenerate-token`, admin-only, returns the token
