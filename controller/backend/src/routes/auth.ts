@@ -11,6 +11,7 @@ const router = Router();
 // #66: guesses against console logins (admins included) are throttled per
 // address and per account.
 const consoleLogins = new LoginThrottle('console');
+const NIL_UUID = '00000000-0000-0000-0000-000000000000';
 
 router.post('/login', async (req, res, next) => {
   const { email, password } = req.body ?? {};
@@ -23,7 +24,15 @@ router.post('/login', async (req, res, next) => {
       user = await authenticate(email, password);
     } catch (err) {
       if ((err as { statusCode?: number }).statusCode === 401) {
-        if (consoleLogins.failed(ip, email)) console.warn(`[login] console sign-ins locked after repeated failures (ip ${ip})`);
+        // #72: a started lock is audited, so it is visible in the console's
+        // log viewer and not only in the container log. audit_log.entity_id
+        // is a UUID, so the nil UUID stands in and the submitted account name
+        // (which may not match any user) goes in metadata, capped.
+        if (consoleLogins.failed(ip, email)) {
+          console.warn(`[login] console sign-ins locked after repeated failures (ip ${ip})`);
+          await audit('system', 'user', NIL_UUID, 'lockout',
+            { scope: 'console', ip, account: String(email ?? 'unknown').slice(0, 254) });
+        }
       }
       throw err;
     }
