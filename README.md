@@ -405,6 +405,16 @@ podman-compose up -d --build
 required so rtpengine can anchor media reachably for endpoints on other
 subnets in a routed deployment.
 
+### Upgrading past migration 022
+If you created `intercom_control_tokens` by hand to work around the old #74
+migration error, drop that table before upgrading, then reissue the control
+tokens from the console:
+```sql
+DROP TABLE intercom_control_tokens;
+```
+Migration 022 deliberately does not skip an existing table: a hand-made one
+may lack the directory-user foreign key, so its tokens could outlive that user.
+
 ### Demo data
 Set `SEED_DEMO=true` in `.env` before `podman-compose up` to get a
 ready-to-use demo: a broadcast control-room crew on extensions **2001-2008**
