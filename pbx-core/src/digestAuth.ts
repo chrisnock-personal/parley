@@ -14,7 +14,7 @@
 // INVITE go through requireDigestAuth.
 import crypto from 'crypto';
 import { config } from './config';
-import { getHa1 } from './db';
+import { lookupHa1 } from './db';
 
 const REALM = config.sipRealm;
 const NONCE_TTL_MS = 5 * 60 * 1000; // comfortably longer than a REGISTER refresh cycle
@@ -40,8 +40,10 @@ const nonces = new Map<string, NonceEntry>();
 interface Strikes { windowStart: number; count: number; lockedUntil: number; }
 const strikes = new Map<string, Strikes>();
 
-// Let a test swap the HA1 lookup for a stub. Production uses the database.
-let ha1Lookup: (extension: string) => Promise<string | null> = getHa1;
+// Let a test swap the HA1 lookup for a stub. Production uses the database,
+// through a short cache; `fresh` skips that cache.
+type Ha1Lookup = (extension: string, fresh: boolean) => Promise<{ ha1: string | null; fromCache: boolean }>;
+let ha1Lookup: Ha1Lookup = lookupHa1;
 
 function pruneNonces(now: number): void {
   for (const [n, e] of nonces) {
@@ -106,7 +108,7 @@ function countsAsSource(protocol: string): boolean {
 }
 
 /** Test hooks: stub the HA1 lookup, and look at the table sizes. */
-export function __setHa1LookupForTests(fn: (extension: string) => Promise<string | null>): void {
+export function __setHa1LookupForTests(fn: Ha1Lookup): void {
   ha1Lookup = fn;
 }
 export function __digestStateForTests(): { nonces: number; strikes: number } {
@@ -115,7 +117,7 @@ export function __digestStateForTests(): { nonces: number; strikes: number } {
 export function __resetDigestStateForTests(): void {
   nonces.clear();
   strikes.clear();
-  ha1Lookup = getHa1;
+  ha1Lookup = lookupHa1;
 }
 
 function md5(s: string): string {
@@ -207,12 +209,23 @@ export async function requireDigestAuth(req: any, res: any, mode: 'REGISTER' | '
     res.send(403, 'Forbidden');
   };
 
-  const ha1 = await ha1Lookup(extension);
-  if (!ha1) { fail(); return null; } // unknown/disabled extension or no SIP credential set -same response as a bad password, to avoid distinguishing "exists" from "doesn't"
-
+  // An unknown/disabled extension, or one with no SIP credential set, has no
+  // HA1 and fails like a bad password, so "exists" and "doesn't" look alike.
   const ha2 = md5(`${req.method}:${uri}`);
-  const expected = md5(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`);
-  if (expected !== response.toLowerCase()) { fail(); return null; }
+  const matches = (ha1: string | null): boolean =>
+    !!ha1 && md5(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`) === response.toLowerCase();
+
+  const first = await ha1Lookup(extension, false);
+  let ok = matches(first.ha1);
+  // #72: right after a password reset or realm change, the cached HA1 can be
+  // up to 15 s old, so the client's first REGISTER with the new password
+  // would fail and count toward the lockouts. Before counting a failure that
+  // came from the cache, re-read the HA1 once from the database.
+  if (!ok && first.fromCache) {
+    const second = await ha1Lookup(extension, true);
+    ok = second.ha1 !== first.ha1 && matches(second.ha1);
+  }
+  if (!ok) { fail(); return null; }
 
   entry.lastNc = ncNum; // accept, and require strictly-increasing nc on this nonce's next use
   return extension;

@@ -76,8 +76,20 @@ async function attempt(
 
 beforeEach(() => {
   __resetDigestStateForTests();
-  __setHa1LookupForTests(async (ext: string) => HA1[ext] ?? null);
+  __setHa1LookupForTests(async (ext: string) => ({ ha1: HA1[ext] ?? null, fromCache: false }));
 });
+
+/** A lookup with a 15 s cache in front of a "database": `cached` is what the
+ * cache still holds, `db` what a fresh read returns. Records every call. */
+function cachedLookup(cached: Record<string, string>, db: Record<string, string>) {
+  const calls: { ext: string; fresh: boolean }[] = [];
+  __setHa1LookupForTests(async (ext: string, fresh: boolean) => {
+    calls.push({ ext, fresh });
+    if (!fresh && ext in cached) return { ha1: cached[ext], fromCache: true };
+    return { ha1: db[ext] ?? null, fromCache: false };
+  });
+  return calls;
+}
 
 test('a correct login with a fresh nonce is accepted', async () => {
   const { ok } = await attempt('alice', HA1.alice);
@@ -153,6 +165,55 @@ test('the per-extension limit still applies to WebSocket clients behind the prox
   assert.equal(locked.ok, null, 'alice is locked after ten failures, even through the proxy');
   const other = await attempt('bob', HA1.bob, PROXY, 'ws');
   assert.equal(other.ok, 'bob', 'other extensions behind the proxy are not affected');
+});
+
+// #72: after a password reset (or realm change) the cache can still hold the
+// old HA1 for up to 15 s. The client's first REGISTER with the new password
+// must succeed, and must not count toward either lockout.
+test('a new password works straight away when the cache still holds the old HA1 (#72)', async () => {
+  const NEW_HA1 = md5('alice:new password');
+  const calls = cachedLookup({ alice: HA1.alice }, { alice: NEW_HA1 });
+  const { ok } = await attempt('alice', NEW_HA1);
+  assert.equal(ok, 'alice');
+  assert.deepEqual(calls, [{ ext: 'alice', fresh: false }, { ext: 'alice', fresh: true }]);
+  assert.equal(__digestStateForTests().strikes, 0, 'the stale-cache miss is not counted as a failure');
+});
+
+test('a wrong password against a cached HA1 still fails and counts, after one fresh read (#72)', async () => {
+  const calls = cachedLookup({ alice: HA1.alice }, { alice: HA1.alice });
+  const { ok, res } = await attempt('alice', WRONG_HA1);
+  assert.equal(ok, null);
+  assert.equal(res.last().status, 403);
+  assert.equal(calls.filter((c) => c.fresh).length, 1, 'exactly one fresh read');
+  assert.equal(__digestStateForTests().strikes, 2, 'counted against the extension and the source');
+});
+
+test('the fresh read does not lift the extension lockout (#72)', async () => {
+  cachedLookup({ alice: HA1.alice }, { alice: HA1.alice });
+  for (let i = 0; i < 10; i++) {
+    const { ok } = await attempt('alice', WRONG_HA1, `10.2.0.${i}`);
+    assert.equal(ok, null);
+  }
+  const locked = await attempt('alice', HA1.alice, '10.2.0.200');
+  assert.equal(locked.ok, null, 'ten failures still lock the extension');
+});
+
+test('a failure read straight from the database is not re-read (#72)', async () => {
+  const calls = cachedLookup({}, { alice: HA1.alice });
+  const { ok } = await attempt('alice', WRONG_HA1);
+  assert.equal(ok, null);
+  assert.deepEqual(calls, [{ ext: 'alice', fresh: false }], 'no second database read');
+});
+
+test('a user created after a cached "no such user" can register straight away (#72)', async () => {
+  const calls: boolean[] = [];
+  __setHa1LookupForTests(async (ext: string, fresh: boolean) => {
+    calls.push(fresh);
+    return fresh ? { ha1: HA1[ext] ?? null, fromCache: false } : { ha1: null, fromCache: true };
+  });
+  const { ok } = await attempt('alice', HA1.alice);
+  assert.equal(ok, 'alice');
+  assert.deepEqual(calls, [false, true]);
 });
 
 test('the nonce table never grows past its cap (#65)', async () => {

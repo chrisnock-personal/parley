@@ -38,9 +38,15 @@ const userCache = new Map<string, { value: UserPolicy; expiresAt: number }>();
 /** Per-extension lookup (case-insensitive). A missing or disabled user comes
  * back as { ha1: null, siprecEnabled: false, name: null }. */
 export async function getUserPolicy(extension: string): Promise<UserPolicy> {
+  return (await lookupUserPolicy(extension, false)).value;
+}
+
+/** Like getUserPolicy, but says whether the answer came from the cache, and
+ * `fresh` skips the cache (and refills it from the database). */
+async function lookupUserPolicy(extension: string, fresh: boolean): Promise<{ value: UserPolicy; fromCache: boolean }> {
   const key = extension.toLowerCase();
   const cached = userCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  if (!fresh && cached && cached.expiresAt > Date.now()) return { value: cached.value, fromCache: true };
 
   const { rows } = await pool.query<{ sip_ha1: string | null; siprec_enabled: boolean; name: string }>(
     `SELECT sip_ha1, siprec_enabled, name FROM intercom_directory_users
@@ -50,12 +56,16 @@ export async function getUserPolicy(extension: string): Promise<UserPolicy> {
   const r = rows[0];
   const value: UserPolicy = { ha1: r?.sip_ha1 ?? null, siprecEnabled: !!r?.siprec_enabled, name: r?.name ?? null };
   userCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS });
-  return value;
+  return { value, fromCache: false };
 }
 
-/** sip_ha1 for a directory user by extension -see digestAuth.ts. */
-export async function getHa1(extension: string): Promise<string | null> {
-  return (await getUserPolicy(extension)).ha1;
+/** sip_ha1 for a directory user by extension -see digestAuth.ts. `fromCache`
+ * tells the caller the value may be up to CACHE_TTL_MS old; `fresh` re-reads
+ * it from the database (#72: a password reset or realm change must not make
+ * the client's first REGISTER fail against the old cached HA1). */
+export async function lookupHa1(extension: string, fresh = false): Promise<{ ha1: string | null; fromCache: boolean }> {
+  const { value, fromCache } = await lookupUserPolicy(extension, fresh);
+  return { ha1: value.ha1, fromCache };
 }
 
 /** Every remote mute, by group dial code (issue #19). */
