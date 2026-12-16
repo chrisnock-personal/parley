@@ -3,6 +3,7 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'crypto';
+import { Pool } from 'pg';
 import { config } from '../src/config';
 import {
   requireDigestAuth,
@@ -214,6 +215,58 @@ test('a user created after a cached "no such user" can register straight away (#
   const { ok } = await attempt('alice', HA1.alice);
   assert.equal(ok, 'alice');
   assert.deepEqual(calls, [false, true]);
+});
+
+// Counts the directory-user queries that reach the database. Runs the real
+// lookup (no stub), with a fresh extension name so the cache starts cold.
+async function withDirectoryDb<T>(
+  rowsFor: () => unknown[],
+  body: () => Promise<T>,
+): Promise<{ result: T; reads: number }> {
+  __resetDigestStateForTests(); // back to the real lookupHa1
+  let reads = 0;
+  const realQuery = (Pool.prototype as any).query;
+  (Pool.prototype as any).query = async (text: string) => {
+    if (String(text).includes('intercom_directory_users')) {
+      reads++;
+      return { rows: rowsFor() };
+    }
+    return { rows: [] };
+  };
+  try {
+    return { result: await body(), reads };
+  } finally {
+    (Pool.prototype as any).query = realQuery;
+  }
+}
+
+test('repeated misses on one unknown extension read the database at most twice, not once per try (#72)', async () => {
+  const ext = `ghost-${crypto.randomBytes(4).toString('hex')}`;
+  const { reads } = await withDirectoryDb(() => [], async () => {
+    for (let i = 0; i < 6; i++) {
+      const { ok, res } = await attempt(ext, WRONG_HA1, `10.6.0.${i}`);
+      assert.equal(ok, null);
+      assert.equal(res.last().status, 403);
+    }
+  });
+  // Try 1: cold read. Try 2: the cached miss is re-read once. Tries 3-6: answered from the cache.
+  assert.equal(reads, 2, `six tries read the database ${reads} times; want 2`);
+});
+
+test('a user created after a cached miss registers on the first re-read (#72)', async () => {
+  const ext = `late-${crypto.randomBytes(4).toString('hex')}`;
+  let created = false;
+  const { reads } = await withDirectoryDb(
+    () => (created ? [{ sip_ha1: HA1.alice, siprec_enabled: false, name: 'Late' }] : []),
+    async () => {
+      const first = await attempt(ext, HA1.alice, '10.7.0.1');
+      assert.equal(first.ok, null, 'no such user yet');
+      created = true; // the user is created while the miss is still cached
+      const second = await attempt(ext, HA1.alice, '10.7.0.2');
+      assert.equal(second.ok, ext, 'the cached miss is re-read once, so the new user registers');
+    },
+  );
+  assert.equal(reads, 2, 'one cold read and one re-read');
 });
 
 test('the nonce table never grows past its cap (#65)', async () => {
