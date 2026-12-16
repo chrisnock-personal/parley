@@ -669,6 +669,12 @@ patches/
   plaintext -see `migrations/011_directory_user_sip_auth.sql`). A directory
   user created or password-reset before this migration, or whose extension
   was changed since, needs a password reset (People -> **Reset password**) before they can register again.
+  pbx-core caches each HA1 for 15 s; when a REGISTER fails against the
+  cached copy it re-reads it once from the database before counting the
+  failure (issue #72), so a new password (or realm) works straight away and
+  the first try does not count toward the lockout. A cached "no such user"
+  is re-read once per 15 s window, and repeat tries for that name are answered
+  from the cache, so guessing names costs at most two database reads per window.
 - **Directory passwords have an 8-character minimum for new passwords only**
   (issue #64): the People page and the API refuse to save a shorter one, but
   a user who already had 1-7 characters when the check landed keeps it, on

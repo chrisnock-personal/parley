@@ -1,8 +1,13 @@
-// One group member's voice, tapped from rtpengine and cut into utterances.
+// One group member's leg, tapped from rtpengine and cut into utterances.
 //
-// rtpengine's "subscribe request" for the member's own leg (their From tag)
-// hands us a copy of what they SEND -just their voice, never the group mix
-// -already decrypted from the browser's DTLS-SRTP. The subscription only
+// rtpengine's "subscribe request" for the member's From tag returns the audio
+// that member RECEIVES (what they hear), not what they send. Check confirmed
+// this against live rtpengine at 8de37bc: the tap on a member's leg returned
+// the other party's voice, while two-way capture worked. So this tap's audio
+// is not the member's own voice, and index.ts's speaker label (call.from) is
+// wrong for it until the tap is pointed at the other direction, which needs a
+// live rtpengine check. The audio is already decrypted from the browser's
+// DTLS-SRTP. The subscription only
 // offers the codec the leg actually uses -browser legs into a group
 // usually settle on G.722 (FreeSWITCH's pick) -and we take it as-is:
 // rtpengine 10.5 rejects any subscription answer that would need
