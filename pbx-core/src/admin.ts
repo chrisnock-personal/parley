@@ -9,6 +9,7 @@ import { createServer as createTlsServer } from 'https';
 import * as registrar from './registrar';
 import * as calls from './calls';
 import * as mutes from './mutes';
+import { pokeTranscriber } from './transcriberPoke';
 import * as rtp from './rtpengine';
 import { config } from './config';
 import { hasBearer, internalTlsOptions } from './internalAuth';
@@ -43,6 +44,8 @@ export function startAdminServer(port: number): void {
           const legs = calls.all().filter((c) => c.kind === 'group' && c.to === group && c.from === extension);
           // A listener stays blocked when unmuted (issue #21).
           for (const c of legs) if (muted || !c.listener) await rtp.setBlocked(c.callId, c.callerTag, muted);
+          // The transcriber drops a muted member's words itself (its tap is on their own voice).
+          if (legs.length) pokeTranscriber();
           console.log(`[mute] ${extension} in ${group} ${muted ? `muted by ${by}` : 'unmuted'} (${legs.length} leg(s) now)`);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: true, applied: legs.length }));

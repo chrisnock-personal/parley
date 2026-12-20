@@ -13,7 +13,8 @@ export interface CallInfo {
   to: string;         // callee extension, or group dial code
   // rtpengine monologue tags of the two legs (caller = From tag; callee =
   // 'callee' for direct, 'fs' for group). The transcriber subscribes to a
-  // group member's voice by callerTag; siprec.ts uses both.
+  // group member's own voice by calleeTag (the From tag hears the room, not
+  // the member); siprec.ts uses both.
   callerTag: string;
   calleeTag: string;
   startedAt: number;  // epoch ms

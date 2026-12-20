@@ -67,8 +67,39 @@ export class Segmenter {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Feed decoded samples (any length). */
+  private silenced = false;
+
+  /** A muted or listen-only member (tap.ts): on, the sentence in progress is
+   * ended with only the audio from before, and everything after is dropped
+   * until off. Off starts from empty state, so nothing said while silenced
+   * can reach a later utterance. */
+  setSilenced(on: boolean) {
+    if (on === this.silenced) return;
+    this.silenced = on;
+    if (on) {
+      this.finish();
+      this.reset();
+    }
+  }
+
+  get isSilenced(): boolean { return this.silenced; }
+
+  private reset() {
+    this.frames = [];
+    this.pending = new Int16Array(0);
+    this.speechFrames = 0;
+    this.recent = [];
+    this.prevFrame = new Int16Array(FRAME_SAMPLES);
+    this.prevF0 = null;
+    this.steps = [];
+    this.quietFrames = 0;
+    this.segmentStart = null;
+    this.lastSpeechAt = 0;
+  }
+
+  /** Feed decoded samples (any length). Ignored while silenced. */
   push(samples: Int16Array) {
+    if (this.silenced) return;
     const buf = new Int16Array(this.pending.length + samples.length);
     buf.set(this.pending); buf.set(samples, this.pending.length);
     let i = 0;
