@@ -15,8 +15,11 @@
 // works), so we decode Opus, G.722 (g722.ts) and G.711 ourselves, all to
 // 16 kHz. We answer with a local UDP port and that codec, and hand the
 // decoded audio to segmenter.ts, which decides speech and cuts utterances.
-// Muted (PTT) members send silence, which never forms a segment, so they
-// cost nothing.
+// A member muted from the console (or a listener) still SENDS audio, and the
+// subscription carries it, so the tap drops it itself: setSilenced() ends the
+// sentence in progress with only what was said before the mute and ignores
+// everything until unmuted. Browser push-to-talk sends silence, which never
+// forms a segment, so it costs nothing.
 import dgram from 'dgram';
 import { Decoder } from '@evan/opus';
 import Client from 'rtpengine-client';
@@ -141,11 +144,16 @@ export class MemberTap {
     this.segmenter.push(pcm);
   }
 
+  /** Muted or listen-only: nothing is transcribed and the member is not shown as talking. */
+  setSilenced(on: boolean): void {
+    this.segmenter.setSilenced(on);
+  }
+
   /** Speaking now, or within the last `holdMs` (bridges the gaps between
-   * words so the indicator doesn't flicker). Muted PTT members send silence,
-   * so they never show as talking. */
+   * words so the indicator doesn't flicker). A silenced member never shows
+   * as talking. */
   isTalking(holdMs: number): boolean {
-    return !this.stopped && Date.now() - this.segmenter.lastSpeechAt < holdMs;
+    return !this.stopped && !this.segmenter.isSilenced && Date.now() - this.segmenter.lastSpeechAt < holdMs;
   }
 
   async stop(): Promise<void> {
