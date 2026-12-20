@@ -20,11 +20,9 @@ import { hasBearer, internalTlsOptions } from './internalAuth';
 import { MemberTap, Utterance } from './tap';
 import { transcribe } from './whisper';
 import { displayName, insertLine, transcribedGroups } from './db';
-import { applyStatus, isSilenced } from './silence';
 
-interface LiveCall { callId: string; kind: 'direct' | 'group'; from: string; to: string; callerTag: string; calleeTag: string; startedAt: number; muted?: unknown; listener?: boolean }
+interface LiveCall { callId: string; kind: 'direct' | 'group'; from: string; to: string; callerTag: string; calleeTag: string; startedAt: number }
 
-// call: the latest /status entry, so muted and listener are current on every poll.
 const taps = new Map<string, { tap: MemberTap; call: LiveCall }>();
 const starting = new Set<string>();
 // callId -> when a failed tap may be retried, so a leg we can't tap isn't
@@ -96,16 +94,12 @@ async function tick() {
     if (!wanted.has(callId)) { taps.delete(callId); void tap.stop(); }
   }
   for (const callId of retryAfter.keys()) if (!wanted.has(callId)) retryAfter.delete(callId);
-  // Read only after a successful /status (the early return above keeps the last known mute).
-  for (const [callId, entry] of taps) { const c = wanted.get(callId); if (c) entry.call = c; }
-  applyStatus([...taps].map(([id, e]) => [id, e.tap] as [string, MemberTap]), wanted);
   for (const [callId, call] of wanted) {
     if (taps.has(callId) || starting.has(callId)) continue;
     if ((retryAfter.get(callId) ?? 0) > Date.now()) continue;
     // The member's From tag returns what they HEAR (tap.ts): subscribe on the
     // other leg instead, so the audio is the member's own voice and the label fits.
     const tap = new MemberTap(callId, call.calleeTag, (u) => void handleUtterance(call, u));
-    tap.setSilenced(isSilenced(call));
     starting.add(callId);
     tap.start()
       .then(() => {
