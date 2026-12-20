@@ -21,7 +21,7 @@ import { MemberTap, Utterance } from './tap';
 import { transcribe } from './whisper';
 import { displayName, insertLine, transcribedGroups } from './db';
 
-interface LiveCall { callId: string; kind: 'direct' | 'group'; from: string; to: string; callerTag: string; calleeTag: string; startedAt: number }
+interface LiveCall { callId: string; kind: 'direct' | 'group'; from: string; to: string; callerTag: string; startedAt: number }
 
 const taps = new Map<string, { tap: MemberTap; call: LiveCall }>();
 const starting = new Set<string>();
@@ -88,7 +88,7 @@ async function tick() {
     return;
   }
 
-  const wanted = new Map(calls.filter((c) => c.kind === 'group' && c.calleeTag).map((c) => [c.callId, c]));
+  const wanted = new Map(calls.filter((c) => c.kind === 'group' && c.callerTag).map((c) => [c.callId, c]));
 
   for (const [callId, { tap }] of taps) {
     if (!wanted.has(callId)) { taps.delete(callId); void tap.stop(); }
@@ -97,9 +97,7 @@ async function tick() {
   for (const [callId, call] of wanted) {
     if (taps.has(callId) || starting.has(callId)) continue;
     if ((retryAfter.get(callId) ?? 0) > Date.now()) continue;
-    // The member's From tag returns what they HEAR (tap.ts): subscribe on the
-    // other leg instead, so the audio is the member's own voice and the label fits.
-    const tap = new MemberTap(callId, call.calleeTag, (u) => void handleUtterance(call, u));
+    const tap = new MemberTap(callId, call.callerTag, (u) => void handleUtterance(call, u));
     starting.add(callId);
     tap.start()
       .then(() => {
