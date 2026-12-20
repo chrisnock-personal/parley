@@ -9,6 +9,10 @@ import { startAdminServer } from './admin';
 import { startMuteSync } from './mutes';
 import { requireDigestAuth } from './digestAuth';
 import { hasSecureMedia, isTlsTransport } from './sdpInspect';
+import { startDirectoryListener } from './db';
+
+// Keeps the LISTEN connection for directory changes up (reconnects on loss).
+startDirectoryListener();
 
 const srf = new Srf();
 

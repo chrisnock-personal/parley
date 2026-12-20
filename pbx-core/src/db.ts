@@ -9,7 +9,7 @@
 //    listener in a listen-only group (issue #21).
 // No writes, and all short-TTL cached -everything else pbx-core does stays
 // exactly as in-memory/stateless as before.
-import { Pool } from 'pg';
+import { Client, Pool } from 'pg';
 import { config } from './config';
 
 const pool = new Pool({
@@ -24,19 +24,70 @@ pool.on('error', (err) => console.error('[db] unexpected pool error:', err.messa
 
 // The controller drops a cached credential when a directory user is reset,
 // created, disabled, renamed or deleted (issue #81). A NOTIFY reaches only a
-// session that is LISTENing, so one connection is held for the process's life.
-void (async () => {
-  try {
-    const client = await pool.connect();
-    client.on('notification', (msg) => {
+// session that is LISTENing. That session is a dedicated Client, not a pool
+// slot, so a broken connection can be replaced without losing a pool slot.
+// startDirectoryListener() (called from index.ts) keeps it up: on any loss it
+// clears the cache (changes may have been missed) and reconnects with back-off.
+export interface ListenClientLike {
+  connect(): Promise<void>;
+  query(text: string): Promise<unknown>;
+  end(): Promise<void> | void;
+  on(event: string, listener: (...args: any[]) => void): unknown; // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+
+export interface ListenerOptions {
+  makeClient?: () => ListenClientLike;
+  minDelayMs?: number;
+  maxDelayMs?: number;
+}
+
+export function startDirectoryListener(opts: ListenerOptions = {}): void {
+  const makeClient = opts.makeClient ?? (() => new Client({
+    host: config.db.host,
+    port: config.db.port,
+    database: config.db.database,
+    user: config.db.user,
+    password: config.db.password,
+  }) as unknown as ListenClientLike);
+  const minDelay = opts.minDelayMs ?? 1_000;
+  const maxDelay = opts.maxDelayMs ?? 30_000;
+  let delay = minDelay;
+
+  const schedule = (): void => {
+    const t = setTimeout(() => void connectOnce(), delay);
+    t.unref?.();
+    delay = Math.min(delay * 2, maxDelay);
+  };
+
+  const connectOnce = async (): Promise<void> => {
+    const client = makeClient();
+    let lost = false;
+    const onLost = (why: string): void => {
+      if (lost) return; // error and end can both fire for one drop
+      lost = true;
+      console.error(`[db] directory listener lost (${why}); reconnecting`);
+      clearUserCache();
+      Promise.resolve().then(() => client.end()).catch(() => undefined);
+      schedule();
+    };
+    client.on('notification', (msg: { channel: string; payload?: string }) => {
       if (msg.channel === 'intercom_directory_changes' && msg.payload) dropUserPolicy(msg.payload);
     });
-    client.on('error', (err) => console.error('[db] listen connection error:', err.message));
-    await client.query('LISTEN intercom_directory_changes');
-  } catch (err) {
-    console.error('[db] could not listen for directory changes:', (err as Error).message);
-  }
-})();
+    client.on('error', (err: Error) => onLost(`error: ${err.message}`));
+    client.on('end', () => onLost('connection closed'));
+    try {
+      await client.connect();
+      await client.query('LISTEN intercom_directory_changes');
+      clearUserCache(); // anything changed while we were not listening is unknown: start clean
+      delay = minDelay;
+    } catch (err) {
+      console.error('[db] could not listen for directory changes:', (err as Error).message);
+      onLost('connect failed');
+    }
+  };
+
+  void connectOnce();
+}
 
 // Short -just enough to absorb a REGISTER's two-request challenge round
 // trip and a call's setup, without leaving credential or recording-policy
@@ -54,6 +105,14 @@ export interface UserPolicy {
 // already had its one re-read in this window.
 const userCache = new Map<string, { value: UserPolicy; expiresAt: number; rechecked: boolean }>();
 const USER_CACHE_MAX = 1000; // a cap as well as the sweep: guessing names must not grow memory
+// Bumped on every drop or clear. A lookup that started before one must not write
+// its (possibly old) row back into the cache, or a password reset could be undone (#81 race).
+let cacheEpoch = 0;
+
+function clearUserCache(): void {
+  cacheEpoch++;
+  userCache.clear();
+}
 
 /** Drops expired entries before a write, so guessing many extension names
  * cannot grow the cache without limit (each entry is short-lived anyway). */
@@ -65,7 +124,17 @@ function sweepUserCache(now: number): void {
 /** Drops one extension's cached credential (a password reset or a new user:
  * called from the NOTIFY listener below). */
 export function dropUserPolicy(extension: string): void {
+  cacheEpoch++;
   userCache.delete(extension.toLowerCase());
+}
+
+/** Test helpers (see test/directoryListener.test.ts). */
+export function __userCacheForTests(): { has(ext: string): boolean; set(ext: string, ha1: string): void; clear(): void } {
+  return {
+    has: (ext) => userCache.has(ext.toLowerCase()),
+    set: (ext, ha1) => { userCache.set(ext.toLowerCase(), { value: { ha1, siprecEnabled: false, name: null }, expiresAt: Date.now() + CACHE_TTL_MS, rechecked: false }); },
+    clear: clearUserCache,
+  };
 }
 
 /** Per-extension lookup (case-insensitive). A missing or disabled user comes
@@ -87,6 +156,7 @@ async function lookupUserPolicy(
     return { value: cached.value, fromCache: true, rechecked: cached.rechecked };
   }
 
+  const epoch = cacheEpoch;
   const { rows } = await pool.query<{ sip_ha1: string | null; siprec_enabled: boolean; name: string }>(
     `SELECT sip_ha1, siprec_enabled, name FROM intercom_directory_users
       WHERE LOWER(extension) = $1 AND enabled = TRUE`,
@@ -94,8 +164,10 @@ async function lookupUserPolicy(
   );
   const r = rows[0];
   const value: UserPolicy = { ha1: r?.sip_ha1 ?? null, siprecEnabled: !!r?.siprec_enabled, name: r?.name ?? null };
-  sweepUserCache(now);
-  userCache.set(key, { value, expiresAt: now + CACHE_TTL_MS, rechecked: fresh });
+  if (epoch === cacheEpoch) { // nothing was dropped while the read was in flight
+    sweepUserCache(now);
+    userCache.set(key, { value, expiresAt: now + CACHE_TTL_MS, rechecked: fresh });
+  }
   return { value, fromCache: false, rechecked: fresh };
 }
 
