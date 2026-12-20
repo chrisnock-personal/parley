@@ -22,6 +22,22 @@ const pool = new Pool({
 });
 pool.on('error', (err) => console.error('[db] unexpected pool error:', err.message));
 
+// The controller drops a cached credential when a directory user is reset,
+// created, disabled, renamed or deleted (issue #81). A NOTIFY reaches only a
+// session that is LISTENing, so one connection is held for the process's life.
+void (async () => {
+  try {
+    const client = await pool.connect();
+    client.on('notification', (msg) => {
+      if (msg.channel === 'intercom_directory_changes' && msg.payload) dropUserPolicy(msg.payload);
+    });
+    client.on('error', (err) => console.error('[db] listen connection error:', err.message));
+    await client.query('LISTEN intercom_directory_changes');
+  } catch (err) {
+    console.error('[db] could not listen for directory changes:', (err as Error).message);
+  }
+})();
+
 // Short -just enough to absorb a REGISTER's two-request challenge round
 // trip and a call's setup, without leaving credential or recording-policy
 // changes stale for long.
@@ -37,6 +53,20 @@ export interface UserPolicy {
 // for one only after a cached failure), so a cached "no such user" in it has
 // already had its one re-read in this window.
 const userCache = new Map<string, { value: UserPolicy; expiresAt: number; rechecked: boolean }>();
+const USER_CACHE_MAX = 1000; // a cap as well as the sweep: guessing names must not grow memory
+
+/** Drops expired entries before a write, so guessing many extension names
+ * cannot grow the cache without limit (each entry is short-lived anyway). */
+function sweepUserCache(now: number): void {
+  for (const [k, e] of userCache) if (e.expiresAt <= now) userCache.delete(k);
+  while (userCache.size >= USER_CACHE_MAX) userCache.delete(userCache.keys().next().value as string);
+}
+
+/** Drops one extension's cached credential (a password reset or a new user:
+ * called from the NOTIFY listener below). */
+export function dropUserPolicy(extension: string): void {
+  userCache.delete(extension.toLowerCase());
+}
 
 /** Per-extension lookup (case-insensitive). A missing or disabled user comes
  * back as { ha1: null, siprecEnabled: false, name: null }. */
@@ -51,8 +81,9 @@ async function lookupUserPolicy(
   fresh: boolean,
 ): Promise<{ value: UserPolicy; fromCache: boolean; rechecked: boolean }> {
   const key = extension.toLowerCase();
+  const now = Date.now();
   const cached = userCache.get(key);
-  if (!fresh && cached && cached.expiresAt > Date.now()) {
+  if (!fresh && cached && cached.expiresAt > now) {
     return { value: cached.value, fromCache: true, rechecked: cached.rechecked };
   }
 
@@ -63,7 +94,8 @@ async function lookupUserPolicy(
   );
   const r = rows[0];
   const value: UserPolicy = { ha1: r?.sip_ha1 ?? null, siprecEnabled: !!r?.siprec_enabled, name: r?.name ?? null };
-  userCache.set(key, { value, expiresAt: Date.now() + CACHE_TTL_MS, rechecked: fresh });
+  sweepUserCache(now);
+  userCache.set(key, { value, expiresAt: now + CACHE_TTL_MS, rechecked: fresh });
   return { value, fromCache: false, rechecked: fresh };
 }
 
