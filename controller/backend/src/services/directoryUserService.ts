@@ -21,6 +21,20 @@ function computeSipHa1(extension: string, password: string): string {
   return crypto.createHash('md5').update(`${extension.toLowerCase()}:${SIP_REALM}:${password}`).digest('hex');
 }
 
+/** Tells pbx-core to drop its 15 s HA1 cache for these extensions (issue #81):
+ * a password reset, a new user, a disable or an extension change must take
+ * effect on the very next REGISTER. Best effort -the table write already
+ * succeeded, so a failed NOTIFY must not fail the request. */
+async function dropSipCache(...extensions: string[]): Promise<void> {
+  for (const ext of extensions) {
+    try {
+      await query(`SELECT pg_notify('intercom_directory_changes', $1)`, [ext.toLowerCase()]);
+    } catch (err) {
+      console.error('[directory] could not tell pbx-core to drop its cache for %s: %s', ext, (err as Error).message);
+    }
+  }
+}
+
 export interface DirectoryUser {
   id: string;
   name: string;
@@ -116,6 +130,7 @@ export async function createDirectoryUser(
      RETURNING ${PUBLIC_COLUMNS}`,
     [name, extension, hash, ha1, actor]);
   if (!u) throw createError('Failed to create directory user', 500);
+  await dropSipCache(extension); // a name that missed before must work at once
   return u;
 }
 
@@ -147,12 +162,16 @@ export async function updateDirectoryUser(
      WHERE id = $6 RETURNING ${PUBLIC_COLUMNS}`,
     [name, extension, enabled, siprecEnabled, actor, id]);
   if (!u) throw createError('Directory user not found', 404);
+  // The cached policy holds the HA1, the name and siprec_enabled: drop the
+  // old extension too when it changed (the old key must not keep answering).
+  await dropSipCache(...(extensionChanged ? [current.extension, extension] : [extension]));
   return u;
 }
 
 export async function deleteDirectoryUser(id: string): Promise<void> {
-  const result = await query(`DELETE FROM intercom_directory_users WHERE id = $1`, [id]);
+  const result = await query(`DELETE FROM intercom_directory_users WHERE id = $1 RETURNING extension`, [id]);
   if (result.rowCount === 0) throw createError('Directory user not found', 404);
+  await dropSipCache((result.rows[0] as { extension: string }).extension);
 }
 
 export async function resetPassword(id: string, password: string): Promise<void> {
@@ -164,6 +183,7 @@ export async function resetPassword(id: string, password: string): Promise<void>
     `UPDATE intercom_directory_users SET password_hash = $1, sip_ha1 = $2 WHERE id = $3`,
     [hash, ha1, id]);
   if (result.rowCount === 0) throw createError('Directory user not found', 404);
+  await dropSipCache(current.extension); // the old password must fail on the next REGISTER
 }
 
 /** Used by the intercom client login endpoint. Extension is the login identifier. */
