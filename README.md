@@ -623,6 +623,18 @@ encrypted by Parley: use disk encryption on the host for that.
    `*8<dial_code>` to FreeSWITCH, which joins every talking member into the
    same conference. Everyone unmuted hears everyone else.
 
+### Browser tests (console)
+
+The console's browser tests (Playwright, Chromium) mock the controller API in
+the browser, so they need no backend, database or phone system. One command,
+from the repo root:
+
+```sh
+cd controller/frontend && npm ci && npx playwright install --with-deps chromium && npm run test:e2e
+```
+
+They run in CI as the `console-browser` job in `.github/workflows/checks.yml`.
+
 ## Repo layout
 ```
 docker-compose.yml          -full stack (this is what you run)
