@@ -155,6 +155,17 @@ test('failures over WebSocket through the browser proxy do not lock the shared p
   assert.equal(bob.ok, 'bob', 'a second browser client behind the same proxy is not locked out');
 });
 
+test('with the proxy address set, a direct WebSocket client hits the source lock and browsers do not (#72)', async (t) => {
+  process.env.SIP_WS_PROXY_ADDRESSES = '10.0.0.2';
+  t.after(() => { delete process.env.SIP_WS_PROXY_ADDRESSES; });
+  for (let i = 0; i < 30; i++) {
+    await attempt(`e${i % 10}`, 'wrong', '10.0.0.66', 'ws');
+    await attempt(`p${i % 10}`, 'wrong', '10.0.0.2', 'ws');
+  }
+  const counted = __digestStateForTests().strikes;
+  assert.equal(counted, 21, 'twenty extensions and the direct source, not the proxy');
+});
+
 test('the per-extension limit still applies to WebSocket clients behind the proxy', async () => {
   const PROXY = '172.20.0.2';
   for (let i = 0; i < 10; i++) {
