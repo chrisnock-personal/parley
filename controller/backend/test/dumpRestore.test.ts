@@ -1,6 +1,7 @@
 // Plain-SQL dump restore: how the dump is split and how it is applied.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import './dumpRestoreEnv';
 import { parsePlainDump, restorePlainDump, RestoreClient, PG_DUMP_FLAGS } from '../src/services/dumpRestore';
 
 function fakeClient(opts: { failOn?: string; commitCommand?: string; existingTables?: number } = {}) {
