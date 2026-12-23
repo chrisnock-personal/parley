@@ -20,6 +20,7 @@ import config from '../config';
 import { sendArchive } from '../services/archiveTransfer';
 import { encryptFile } from '../services/encryption';
 import { getSettings } from '../services/settingsService';
+import { restoreDumpToDatabase } from '../services/dumpRestore';
 
 const router = Router();
 const adminOnly = requireRole('admin');
@@ -72,7 +73,6 @@ router.post('/backup', async (req: Request, res: Response, next: NextFunction) =
 // doesn't -this fixes that gap properly rather than repeating it.)
 router.post('/restore', express.text({ type: '*/*', limit: '50mb' }),
   async (req: Request, res: Response, next: NextFunction) => {
-    const tmpFile = path.join(os.tmpdir(), `parley-restore-${Date.now()}.sql`);
     try {
       if (typeof req.body === 'string' && req.body.startsWith('age-encryption.org')) {
         throw new Error('This backup is encrypted. Decrypt it with your backup key first (age -d -i key.txt file.sql.age > file.sql), then restore the .sql file');
@@ -80,14 +80,12 @@ router.post('/restore', express.text({ type: '*/*', limit: '50mb' }),
       if (typeof req.body !== 'string' || !req.body.startsWith('--')) {
         throw new Error('Invalid backup file -must be a PostgreSQL SQL dump');
       }
-      fs.writeFileSync(tmpFile, req.body);
-      await execFileAsync('psql', [...pgConnArgs(), '-f', tmpFile], { env: pgEnv(), timeout: 300_000 });
+      // Applied through the database driver: never written to disk, never run by psql.
+      await restoreDumpToDatabase(req.body);
       await audit(req.user!.email, 'database', '00000000-0000-0000-0000-000000000000', 'update', { action: 'restore' });
       res.json({ ok: true, message: 'Restore completed' });
     } catch (e) {
       next(e);
-    } finally {
-      try { fs.unlinkSync(tmpFile); } catch { /* best effort */ }
     }
   });
 
