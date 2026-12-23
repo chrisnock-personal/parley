@@ -117,6 +117,15 @@ const qs = (f: object) => {
   return p.toString();
 };
 
+export interface ConfigWarning {
+  id: string;
+  level: 'problem' | 'check' | 'ok' | 'not_checked';
+  title: string;
+  detail: string;
+  fix: string;
+  setting: string;
+}
+
 export interface SystemHealth {
   timestamp: string;
   backend: { uptime_seconds: number; uptime_human: string; memory_mb: number; memory_total_mb: number; node_version: string };
@@ -368,6 +377,7 @@ export const api = {
   },
 
   getSystemHealth() { return req<SystemHealth>('/system/health'); },
+  getConfigWarnings() { return req<{ warnings: ConfigWarning[] }>('/system/config-warnings'); },
   getAuditLog(params: { entity_type?: string; actor?: string; from?: string; to?: string; kind?: string; limit?: number; offset?: number } = {}) {
     const p = new URLSearchParams();
     if (params.entity_type) p.set('entity_type', params.entity_type);
