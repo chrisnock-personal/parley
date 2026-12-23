@@ -64,6 +64,9 @@ services:
       # same flag on controller-frontend; control tokens then cross in clear.
       CONTROL_ALLOW_PLAIN_HTTP: ${CONTROL_ALLOW_PLAIN_HTTP:-false}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
+      # Same media port range as rtpengine, read only for the admin config warnings (#84).
+      RTPENGINE_PORT_MIN: ${RTPENGINE_PORT_MIN:-30000}
+      RTPENGINE_PORT_MAX: ${RTPENGINE_PORT_MAX:-40000}
       PGHOST:           postgres
       PGPORT:           "5432"
       PGDATABASE:       ${PGDATABASE:-intercom}
@@ -273,8 +276,8 @@ services:
       RTPENGINE_PUBLIC_IP: ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
       RTPENGINE_NG_HOST:   ${RTPENGINE_NG_HOST:-127.0.0.1}
       RTPENGINE_NG_PORT:   "22222"
-      RTPENGINE_PORT_MIN:  "30000"
-      RTPENGINE_PORT_MAX:  "40000"
+      RTPENGINE_PORT_MIN:  ${RTPENGINE_PORT_MIN:-30000}
+      RTPENGINE_PORT_MAX:  ${RTPENGINE_PORT_MAX:-40000}
     restart: unless-stopped
 
   # Group open-mic mixer. Pure media resource: pbx-core B2BUAs a group call

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, SystemHealth, ContainerLogs } from './api';
+import { api, SystemHealth, ContainerLogs, ConfigWarning } from './api';
+
+const LEVEL_LABEL: Record<ConfigWarning['level'], string> = { problem: 'Problem', check: 'Check', ok: 'OK', not_checked: 'Not checked' };
+const LEVEL_COLOR: Record<ConfigWarning['level'], string> = { problem: 'var(--red)', check: 'var(--amber)', ok: 'var(--green)', not_checked: 'var(--text-dim)' };
 
 const SERVICES = ['pbx-core', 'controller-backend', 'controller-frontend', 'rtpengine', 'freeswitch', 'transcriber', 'postgres'] as const;
 
@@ -14,6 +17,7 @@ function PctBar({ pct }: { pct: number }) {
 
 export default function HealthPanel({ onError }: { onError: (msg: string) => void }) {
   const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [warnings, setWarnings] = useState<ConfigWarning[]>([]);
   const [service, setService] = useState<(typeof SERVICES)[number]>('pbx-core');
   const [logs, setLogs] = useState<ContainerLogs | null>(null);
   const [logTab, setLogTab] = useState<'all' | 'errors'>('all');
@@ -21,6 +25,8 @@ export default function HealthPanel({ onError }: { onError: (msg: string) => voi
 
   const loadHealth = useCallback(async () => {
     try { setHealth(await api.getSystemHealth()); }
+    catch (err) { onError((err as Error).message); }
+    try { setWarnings((await api.getConfigWarnings()).warnings); }
     catch (err) { onError((err as Error).message); }
   }, [onError]);
 
@@ -41,6 +47,18 @@ export default function HealthPanel({ onError }: { onError: (msg: string) => voi
   return (
     <div className="panel">
       <h2>System Health</h2>
+      {warnings.length > 0 && (
+        <div className="config-warnings" style={{ marginBottom: 14 }}>
+          {warnings.map(w => (
+            <div key={w.id} className="warn-card" style={{ borderLeft: `4px solid ${LEVEL_COLOR[w.level]}`, padding: '8px 12px', marginBottom: 8 }}>
+              <div><b style={{ color: LEVEL_COLOR[w.level] }}>{LEVEL_LABEL[w.level]}</b> · <b>{w.title}</b></div>
+              <div>{w.detail}</div>
+              {w.level !== 'ok' && <div><b>Fix:</b> {w.fix}</div>}
+              <div style={{ fontSize: 12, opacity: 0.7 }}>Setting: {w.setting}</div>
+            </div>
+          ))}
+        </div>
+      )}
       {!health ? (
         <div className="empty-state">Loading…</div>
       ) : (

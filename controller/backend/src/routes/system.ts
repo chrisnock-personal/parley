@@ -15,6 +15,7 @@ import { execSync } from 'child_process';
 import { requireAuth, requireRole } from '../middleware/session';
 import { query, queryOne } from '../db/pool';
 import { getTableSizes } from '../services/tableSizes';
+import { getConfigWarnings } from '../services/configWarnings';
 import config from '../config';
 
 const router = Router();
@@ -87,6 +88,11 @@ async function getCpuUsage(): Promise<number> {
     return 0;
   }
 }
+
+// ── Plain warnings for risky or broken settings (#84) ────────────────────
+router.get('/config-warnings', (_req: Request, res: Response) => {
+  res.json({ warnings: getConfigWarnings() });
+});
 
 // ── System health ─────────────────────────────────────────────────────────
 router.get('/health', async (_req: Request, res: Response, next: NextFunction) => {
