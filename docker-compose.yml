@@ -221,6 +221,10 @@ services:
       # originates -FreeSWITCH sends its BYEs there (see config.ts ownContact).
       PBX_SIP_HOST:    ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
       PBX_SIP_PORT:    "5063"
+      # Optional (#72): the address(es) nginx's /ws proxy connects from,
+      # comma separated. Direct WebSocket clients then get the per-source
+      # lockout too. Empty (default): no WebSocket source is counted.
+      SIP_WS_PROXY_ADDRESSES: ${SIP_WS_PROXY_ADDRESSES:-}
       # SIP over TLS + SDES SRTP on 5061 (#35) is OPT-IN: without SIP_TLS=on
       # pbx-core starts exactly as before (UDP/TCP 5063, WS 8188). Set both
       # SIP_TLS=on and SIP_TLS_DIR in .env to enable it; the cert is issued by

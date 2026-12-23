@@ -675,6 +675,9 @@ patches/
   the first try does not count toward the lockout. A cached "no such user"
   is re-read once per 15 s window, and repeat tries for that name are answered
   from the cache, so guessing names costs at most two database reads per window.
+- **Direct WebSocket clients**: browsers share nginx's address, so failed
+  sign-ins over WebSocket are not counted per source by default. Set
+  `SIP_WS_PROXY_ADDRESSES` (see `.env.example`) to count every other address.
 - **Directory passwords have an 8-character minimum for new passwords only**
   (issue #64): the People page and the API refuse to save a shorter one, but
   a user who already had 1-7 characters when the check landed keeps it, on

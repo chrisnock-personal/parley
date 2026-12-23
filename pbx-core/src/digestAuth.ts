@@ -103,8 +103,13 @@ function sourceKey(source: string): string { return `src:${source}`; }
 // on those connections would let one bad guesser lock out every browser client
 // (review of #68 and #17). So the per-source limit covers only UDP/TCP/TLS
 // sources. The per-extension limit still applies on every transport.
-function countsAsSource(protocol: string): boolean {
-  return protocol !== 'ws' && protocol !== 'wss';
+//
+// A LAN client can also reach :8188 directly (#72). With SIP_WS_PROXY_ADDRESSES
+// set to the address(es) nginx connects from, only those are exempt.
+function countsAsSource(protocol: string, source: string): boolean {
+  if (protocol !== 'ws' && protocol !== 'wss') return true;
+  const proxies = (process.env.SIP_WS_PROXY_ADDRESSES ?? '').split(',').map((a) => a.trim()).filter(Boolean);
+  return proxies.length > 0 && !proxies.includes(source);
 }
 
 /** Test hooks: stub the HA1 lookup, and look at the table sizes. */
@@ -193,7 +198,7 @@ export async function requireDigestAuth(req: any, res: any, mode: 'REGISTER' | '
 
   const extension = username.toLowerCase();
   const source = String(req.source_address ?? 'unknown');
-  const bySource = countsAsSource(String(req.protocol ?? ''));
+  const bySource = countsAsSource(String(req.protocol ?? ''), source);
   if (isLocked(extensionKey(extension), now) || (bySource && isLocked(sourceKey(source), now))) {
     res.send(403, 'Forbidden'); // locked out -same response as a bad password
     return null;
