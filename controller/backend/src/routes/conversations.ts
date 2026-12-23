@@ -2,6 +2,7 @@
 // Console › Conversations (#27, #29): search what's still kept of groups'
 // transcripts and chat, export a range as text or CSV (audited), and the
 // shift summaries, with "Summarise now". Editors and admins.
+import { csvCell } from '../services/csvCell';
 import { Router, Request } from 'express';
 import { requireAuth, requireRole } from '../middleware/session';
 import { query } from '../db/pool';
@@ -51,8 +52,6 @@ router.get('/', async (req, res, next) => {
     res.json({ total: Number(total.rows[0].n), lines: rows });
   } catch (err) { next(err); }
 });
-
-const csvCell = (v: unknown) => { const s = String(v ?? ''); return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 
 router.get('/export', async (req, res, next) => {
   try {

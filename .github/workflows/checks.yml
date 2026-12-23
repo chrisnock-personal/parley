@@ -44,3 +44,21 @@ jobs:
       - name: unit tests
         if: matrix.package == 'controller/backend' || matrix.package == 'intercom-client'
         run: npm test
+
+  console-browser:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: controller/frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: controller/frontend/package-lock.json
+      - run: npm ci
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Browser tests (sample data, mocked API)
+        run: npm run test:e2e

@@ -3,6 +3,7 @@
 // 50 to a page, exportable as CSV.
 import { useCallback, useEffect, useState } from 'react';
 import { api, AuditLogEntry, Group } from './api';
+import { csvCell } from './csvCell';
 
 const PAGE = 50;
 const WHEN: Record<string, number | null> = { today: 0, '7d': 7, '30d': 30, all: null };
@@ -116,9 +117,8 @@ export default function AuditPanel({ groups, onError }: { groups: Group[]; onErr
   const exportCsv = async () => {
     try {
       const r = await api.getAuditLog(params(0, 500));
-      const esc = (s: string) => `"${s.replace(/"/g, '""')}"`;
-      const lines = [['When', 'Who', 'What', 'Details'].join(','),
-        ...r.rows.map((e) => [new Date(e.event_time).toISOString(), who_(e), ACTION[e.action] ?? e.action, describe(e, groups)].map((x) => esc(String(x))).join(','))];
+      const lines = [['When', 'Who', 'What', 'Details'].map(csvCell).join(','),
+        ...r.rows.map((e) => [new Date(e.event_time).toISOString(), who_(e), ACTION[e.action] ?? e.action, describe(e, groups)].map(csvCell).join(','))];
       const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
       const a = Object.assign(document.createElement('a'), { href: url, download: `parley-audit-${new Date().toISOString().slice(0, 10)}.csv` });
       a.click();
