@@ -20,7 +20,7 @@ import config from '../config';
 import { sendArchive } from '../services/archiveTransfer';
 import { encryptFile } from '../services/encryption';
 import { getSettings } from '../services/settingsService';
-import { restoreDumpToDatabase } from '../services/dumpRestore';
+import { restoreDumpToDatabase, PG_DUMP_FLAGS } from '../services/dumpRestore';
 
 const router = Router();
 const adminOnly = requireRole('admin');
@@ -45,7 +45,7 @@ router.post('/backup', async (req: Request, res: Response, next: NextFunction) =
   const plain = path.join(os.tmpdir(), `parley-backup-${Date.now()}.sql`);
   let tmpFile = plain;
   try {
-    await execFileAsync('pg_dump', [...pgConnArgs(), '-f', plain], { env: pgEnv(), timeout: 120_000 });
+    await execFileAsync('pg_dump', [...pgConnArgs(), ...PG_DUMP_FLAGS, '-f', plain], { env: pgEnv(), timeout: 120_000 });
     // Encrypted to the backup key when one is set (#33): .sql.age.
     tmpFile = await encryptFile(plain, (await getSettings()).backup_recipient);
     const encrypted = tmpFile !== plain;

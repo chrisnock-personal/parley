@@ -1,14 +1,15 @@
 // Plain-SQL dump restore: how the dump is split and how it is applied.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parsePlainDump, restorePlainDump, RestoreClient } from '../src/services/dumpRestore';
+import { parsePlainDump, restorePlainDump, RestoreClient, PG_DUMP_FLAGS } from '../src/services/dumpRestore';
 
-function fakeClient(opts: { failOn?: string; commitCommand?: string } = {}) {
+function fakeClient(opts: { failOn?: string; commitCommand?: string; existingTables?: number } = {}) {
   const calls: string[] = [];
   const client: RestoreClient = {
     async query(text: string) {
       calls.push(`query:${text}`);
       if (opts.failOn && text.includes(opts.failOn)) throw new Error('boom');
+      if (text.includes('information_schema')) return { command: 'SELECT', rows: [{ n: opts.existingTables ?? 0 }] };
       if (text === 'COMMIT') return { command: opts.commitCommand ?? 'COMMIT' };
       return { command: 'OK' };
     },
@@ -104,7 +105,7 @@ test('a dump that ends inside quoted text is refused', () => {
 
 test('statements run inside one transaction and are committed', async () => {
   const { client, calls } = fakeClient();
-  await restorePlainDump(SAMPLE, client);
+  await restorePlainDump(CLEAN_SAMPLE, client);
   assert.equal(calls[0], 'query:BEGIN');
   assert.equal(calls[calls.length - 1], 'query:COMMIT');
   assert.ok(calls.some((c) => c.startsWith('copy:COPY public.people')));
@@ -127,4 +128,44 @@ test('a malformed dump is refused before a transaction is opened', async () => {
   const { client, calls } = fakeClient();
   await assert.rejects(restorePlainDump('SELECT 1;\n\\!id\n', client), /client command/);
   assert.deepEqual(calls, []);
+});
+
+// A dump as written by pg_dump with --clean --if-exists (DROP lines first).
+const CLEAN_SAMPLE = [
+  '-- PostgreSQL database dump',
+  'DROP TABLE IF EXISTS public.people;',
+  'CREATE TABLE public.people (id integer, name text);',
+  'COPY public.people (id, name) FROM stdin;',
+  '1\tAlice',
+  '\\.',
+  '',
+].join('\n');
+
+test('backups are written with the clear-first flags', () => {
+  assert.ok(PG_DUMP_FLAGS.includes('--clean'));
+  assert.ok(PG_DUMP_FLAGS.includes('--if-exists'));
+});
+
+test('a dump with clear-first lines restores into a used database', async () => {
+  const { client, calls } = fakeClient({ existingTables: 5 });
+  await restorePlainDump(CLEAN_SAMPLE, client);
+  assert.ok(!calls.some((c) => c.includes('information_schema')));
+  assert.equal(calls[calls.length - 1], 'query:COMMIT');
+});
+
+test('a dump without clear-first lines is refused on a used database, before any change', async () => {
+  const { client, calls } = fakeClient({ existingTables: 5 });
+  await assert.rejects(restorePlainDump(SAMPLE, client), /empty database.*Nothing was changed/);
+  assert.ok(!calls.includes('query:BEGIN'));
+});
+
+test('a dump without clear-first lines restores into an empty database', async () => {
+  const { client, calls } = fakeClient({ existingTables: 0 });
+  await restorePlainDump(SAMPLE, client);
+  assert.equal(calls[calls.length - 1], 'query:COMMIT');
+});
+
+test('a rolled-back restore says that nothing was changed and gives the database error', async () => {
+  const { client } = fakeClient({ failOn: 'notes' });
+  await assert.rejects(restorePlainDump(CLEAN_SAMPLE.replace('COPY public.people', 'CREATE TABLE public.notes (x int);\nCOPY public.people'), client), /nothing was changed.*boom/);
 });

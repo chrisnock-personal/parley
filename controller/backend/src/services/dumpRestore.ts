@@ -154,14 +154,35 @@ export function parsePlainDump(dump: string): DumpItem[] {
   return items;
 }
 
+// Flags for the backup written by /admin/backup. The DROP lines make the dump
+// restorable into the running app, which already has the schema.
+export const PG_DUMP_FLAGS = ['--clean', '--if-exists'];
+
 export interface RestoreClient {
-  query(text: string): Promise<{ command?: string }>;
+  query(text: string): Promise<{ command?: string; rows?: Record<string, unknown>[] }>;
   copyIn(statement: string, data: string): Promise<void>;
+}
+
+const NOT_EMPTY_MESSAGE =
+  'This backup was made without the clear-first lines, so it can only be restored into an empty database. ' +
+  'Nothing was changed. Make a new backup from this version (it includes them), or restore into an empty database.';
+
+// A full dump (creates tables) without DROP lines fails on a used database.
+export function needsEmptyDatabase(items: DumpItem[]): boolean {
+  const sql = items.filter((i): i is { kind: 'sql'; text: string } => i.kind === 'sql').map((i) => i.text).join('\n');
+  return /\bCREATE TABLE\b/.test(sql) && !/\bDROP TABLE IF EXISTS\b/.test(sql);
 }
 
 // Runs a plain dump inside one transaction. Any failure rolls everything back.
 export async function restorePlainDump(dump: string, client: RestoreClient): Promise<void> {
   const items = parsePlainDump(dump);
+  if (needsEmptyDatabase(items)) {
+    const check = await client.query(
+      "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public'"
+    );
+    const existing = Number(check.rows?.[0]?.n ?? 0);
+    if (existing > 0) throw new Error(NOT_EMPTY_MESSAGE);
+  }
   await client.query('BEGIN');
   try {
     for (const item of items) {
@@ -173,7 +194,9 @@ export async function restorePlainDump(dump: string, client: RestoreClient): Pro
     if (done.command !== 'COMMIT') throw new Error('The restore was rolled back by the database.');
   } catch (e) {
     await client.query('ROLLBACK').catch(() => undefined);
-    throw e;
+    const reason = e instanceof Error ? e.message : String(e);
+    // Everything is one transaction: a single clashing statement undoes the whole file.
+    throw new Error(`The restore failed and was rolled back, so nothing was changed. Database error: ${reason}`);
   }
 }
 
