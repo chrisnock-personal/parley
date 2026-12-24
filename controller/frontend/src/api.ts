@@ -96,6 +96,7 @@ export interface Settings {
   shift_timezone: string;
   shift_names: Record<string, string>;
   backup_recipient: string | null;   // age public key (#33)
+  archive_last_error: { group: string; message: string; at: string } | null; // read-only: last failed archive run (#104)
 }
 
 export interface CertInfo {

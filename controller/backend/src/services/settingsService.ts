@@ -5,6 +5,7 @@ import { createError } from '../middleware/errorHandler';
 import { checkRecipient } from './encryption';
 import { resolveLocalArchivePath } from './archiveTransfer';
 import { isCallableSipUri } from './sipUri';
+import { parseArchiveError, type ArchiveError } from './archiveError';
 
 /** Where archived transcript/chat files go (#28): the same choices as the
  * Backups archive. */
@@ -13,6 +14,8 @@ export interface ArchiveTransfer {
   path: string;          // local: a folder under the archive volume; scp: the remote folder
   host?: string; user?: string; port?: number; key_path?: string;
 }
+
+export type { ArchiveError } from './archiveError';
 
 export interface Settings {
   siprec_srs_uri: string | null;      // global SIP-REC recording server; null = recording off
@@ -24,12 +27,14 @@ export interface Settings {
   shift_timezone: string;             // IANA zone the shift times are in
   shift_names: Record<string, string>; // optional name per start time, e.g. {"06:00": "Day"}
   backup_recipient: string | null;    // age public key backups and archives are encrypted to (#33)
+  archive_last_error: ArchiveError | null; // read-only, see ArchiveError (#104)
 }
 
 const DEFAULTS: Settings = {
   siprec_srs_uri: null, transcript_retention_days: 30,
   archive_enabled: false, archive_transfer: { type: 'local', path: 'transcripts' },
   summaries_enabled: false, shift_starts: ['06:00', '14:00', '22:00'], shift_timezone: 'UTC', shift_names: {}, backup_recipient: null,
+  archive_last_error: null,
 };
 
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -64,7 +69,20 @@ export async function getSettings(): Promise<Settings> {
     shift_timezone: raw.get('shift_timezone')?.trim() || DEFAULTS.shift_timezone,
     shift_names: parseNames(raw.get('shift_names')),
     backup_recipient: raw.get('backup_recipient')?.trim() || null,
+    archive_last_error: parseArchiveError(raw.get('archive_last_error')),
   };
+}
+
+/** Shows the last failed archive run in Settings until a run succeeds (#104). */
+export async function recordArchiveError(group: string, message: string): Promise<void> {
+  const value = JSON.stringify({ group, message, at: new Date().toISOString() });
+  await query(
+    `INSERT INTO system_settings (key, value, updated_at, updated_by) VALUES ('archive_last_error', $1, now(), 'retention')
+     ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now(), updated_by = 'retention'`, [value]);
+}
+
+export async function clearArchiveError(): Promise<void> {
+  await query(`DELETE FROM system_settings WHERE key = 'archive_last_error'`);
 }
 
 export async function updateSettings(actor: string, fields: Partial<Settings>): Promise<Settings> {

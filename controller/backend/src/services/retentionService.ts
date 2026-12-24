@@ -14,7 +14,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { query } from '../db/pool';
-import { getSettings } from './settingsService';
+import { clearArchiveError, getSettings, recordArchiveError } from './settingsService';
 import { sendArchive } from './archiveTransfer';
 import { encryptFile } from './encryption';
 
@@ -62,6 +62,7 @@ export async function runRetention(): Promise<void> {
     const s = await getSettings();
     const { rows: groups } = await query<{ id: string; dial_code: string; keep_days: number | null }>(
       `SELECT id, dial_code, keep_days FROM intercom_groups`);
+    let failed = false;
     for (const g of groups) {
       const keep = g.keep_days ?? s.transcript_retention_days;
       const interval = keep === 0 ? DONT_KEEP_INTERVAL : `${keep} days`;
@@ -76,10 +77,14 @@ export async function runRetention(): Promise<void> {
           if (n) console.log(`[retention] ${g.dial_code}: deleted ${n} line(s) > ${interval}`);
         }
       } catch (err) {
-        // Archive failed: keep this group's lines for the next run.
+        // Archive failed: keep this group's lines for the next run, and show
+        // the failure in Settings so it isn't only in the log (#104).
+        failed = true;
         console.error(`[retention] ${g.dial_code}: not deleted this time: ${(err as Error).message}`);
+        await recordArchiveError(g.dial_code, (err as Error).message).catch(() => undefined);
       }
     }
+    if (!failed) await clearArchiveError().catch(() => undefined);
     const old = await query(`DELETE FROM intercom_shift_summaries WHERE shift_end < now() - ($1 || ' days')::interval`, [SUMMARY_KEEP_DAYS]);
     if (old.rowCount) console.log(`[retention] deleted ${old.rowCount} shift summar(ies) > ${SUMMARY_KEEP_DAYS}d`);
   } catch (err) {
