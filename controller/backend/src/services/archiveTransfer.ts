@@ -40,6 +40,21 @@ export async function forgetHostKey(host: string, port = 22): Promise<void> {
   fs.rmSync(`${KNOWN_HOSTS}.old`, { force: true });
 }
 
+/** Resolves a local transfer path inside LOCAL_ARCHIVE_DIR, or throws. Shared by
+ * the save check in Settings and the send, so a bad path is refused on save too (#104). */
+export function resolveLocalArchivePath(dest: string): string {
+  // Resolve as a subpath of LOCAL_ARCHIVE_DIR only, however many "../"
+  // segments the path tries to smuggle in.
+  const resolved = path.resolve(LOCAL_ARCHIVE_DIR, `.${path.sep}${dest}`);
+  if (resolved !== LOCAL_ARCHIVE_DIR && !resolved.startsWith(LOCAL_ARCHIVE_DIR + path.sep)) {
+    throw new Error('local transfer path must stay within the local archive directory');
+  }
+  if (resolved === SSH_DIR || resolved.startsWith(SSH_DIR + path.sep)) {
+    throw new Error('local transfer path can\'t be the .ssh folder');
+  }
+  return resolved;
+}
+
 export interface Transfer {
   type: 'scp' | 'sftp' | 'ftp' | 'local';
   host?: string; port?: number; user?: string; path: string; key_path?: string;
@@ -52,15 +67,7 @@ export async function sendArchive(tmpFile: string, name: string, transfer: Trans
   const base = transfer.path;
   const dest = folder || base.endsWith('/') ? `${base.replace(/\/?$/, '/')}${name}` : base;
   if (transfer.type === 'local') {
-    // Resolve as a subpath of LOCAL_ARCHIVE_DIR only, however many "../"
-    // segments the path tries to smuggle in.
-    const resolved = path.resolve(LOCAL_ARCHIVE_DIR, `.${path.sep}${dest}`);
-    if (resolved !== LOCAL_ARCHIVE_DIR && !resolved.startsWith(LOCAL_ARCHIVE_DIR + path.sep)) {
-      throw new Error('local transfer path must stay within the local archive directory');
-    }
-    if (resolved === SSH_DIR || resolved.startsWith(SSH_DIR + path.sep)) {
-      throw new Error('local transfer path can\'t be the .ssh folder');
-    }
+    const resolved = resolveLocalArchivePath(dest);
     fs.mkdirSync(path.dirname(resolved), { recursive: true });
     fs.copyFileSync(tmpFile, resolved);
     return `Copied to ${resolved}`;

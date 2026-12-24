@@ -254,6 +254,11 @@ router.post('/db/archive', async (req: Request, res: Response, next: NextFunctio
     if (!Number.isInteger(days) || days < 0) {
       return res.status(400).json({ error: 'days must be a non-negative integer' });
     }
+    // Without a destination the file was removed when the request ended, while
+    // the reply said it was created, so rows could be purged with no copy (#99).
+    if (!transfer || !transfer.path?.trim()) {
+      return res.status(400).json({ error: 'Choose where to send the archive' });
+    }
     const plainName = `parley-archive-${new Date().toISOString().slice(0,10)}-${days}d.sql.gz`;
     // One directory per request (#44): writeArchive()/encryptFile() have many
     // awaits and concurrent requests with the same `days` used to share one
@@ -267,9 +272,7 @@ router.post('/db/archive', async (req: Request, res: Response, next: NextFunctio
       const tmpFile = await encryptFile(plainFile, (await getSettings()).backup_recipient);
       const archiveName = path.basename(tmpFile);
       const stat = fs.statSync(tmpFile);
-      let transferResult = 'No transfer configured';
-
-      if (transfer) transferResult = await sendArchive(tmpFile, archiveName, transfer);
+      const transferResult = await sendArchive(tmpFile, archiveName, transfer);
 
       await audit(req.user!.email, 'database', '00000000-0000-0000-0000-000000000000', 'update', { action: 'archive', days, rows, transfer: transferResult });
       res.json({ ok: true, archive_name: archiveName, size_bytes: stat.size, rows, transfer: transferResult });

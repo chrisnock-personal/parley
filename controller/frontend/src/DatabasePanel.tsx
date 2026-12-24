@@ -8,7 +8,7 @@ export default function DatabasePanel({ onError }: { onError: (msg: string) => v
   const [purgeTable, setPurgeTable] = useState<PurgeableTable>('audit_log');
   const [purgeDays, setPurgeDays] = useState(90);
   const [archiveDays, setArchiveDays] = useState(90);
-  const [transferType, setTransferType] = useState<'local' | 'scp' | 'none'>('none');
+  const [transferType, setTransferType] = useState<'local' | 'scp'>('local');
   const [transferPath, setTransferPath] = useState('');
   const [transferHost, setTransferHost] = useState('');
   const [transferUser, setTransferUser] = useState('');
@@ -61,8 +61,8 @@ export default function DatabasePanel({ onError }: { onError: (msg: string) => v
   async function runArchive() {
     setBusy('archive'); setMessage(null);
     try {
-      const transfer = transferType === 'none' ? undefined
-        : transferType === 'local' ? { type: 'local' as const, path: transferPath }
+      // A destination is required (#99): the file is deleted after the request.
+      const transfer = transferType === 'local' ? { type: 'local' as const, path: transferPath }
         : { type: 'scp' as const, host: transferHost, user: transferUser, path: transferPath };
       const res = await api.archiveTables(archiveDays, transfer);
       const n = Object.values(res.rows ?? {}).reduce((a, b) => a + b, 0);
@@ -140,24 +140,19 @@ export default function DatabasePanel({ onError }: { onError: (msg: string) => v
       </div>
       <div className="field">
         <label>Transfer</label>
-        <select value={transferType} onChange={e => setTransferType(e.target.value as 'local' | 'scp' | 'none')}>
-          <option value="none">None -just create the archive</option>
+        <select value={transferType} onChange={e => setTransferType(e.target.value as 'local' | 'scp')}>
           <option value="local">Copy to local/mounted path</option>
           <option value="scp">SCP to remote host</option>
         </select>
       </div>
-      {transferType !== 'none' && (
+      {transferType === 'scp' && (
         <>
-          {transferType === 'scp' && (
-            <>
-              <div className="field"><label>Host</label><input value={transferHost} onChange={e => setTransferHost(e.target.value)} /></div>
-              <div className="field"><label>User</label><input value={transferUser} onChange={e => setTransferUser(e.target.value)} /></div>
-            </>
-          )}
-          <div className="field"><label>Destination path</label><input value={transferPath} onChange={e => setTransferPath(e.target.value)} placeholder="/path/to/dest/" /></div>
+          <div className="field"><label>Host</label><input value={transferHost} onChange={e => setTransferHost(e.target.value)} /></div>
+          <div className="field"><label>User</label><input value={transferUser} onChange={e => setTransferUser(e.target.value)} /></div>
         </>
       )}
-      <button className="ghost" disabled={busy === 'archive'} onClick={runArchive} style={{ marginBottom: 20 }}>
+      <div className="field"><label>Destination path</label><input value={transferPath} onChange={e => setTransferPath(e.target.value)} placeholder="/path/to/dest/" /></div>
+      <button className="ghost" disabled={busy === 'archive' || !transferPath.trim() || (transferType === 'scp' && (!transferHost.trim() || !transferUser.trim()))} onClick={runArchive} style={{ marginBottom: 20 }}>
         {busy === 'archive' ? 'Archiving…' : 'Create archive'}
       </button>
 
