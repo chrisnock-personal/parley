@@ -3,6 +3,7 @@
 import { query } from '../db/pool';
 import { createError } from '../middleware/errorHandler';
 import { checkRecipient } from './encryption';
+import { resolveLocalArchivePath } from './archiveTransfer';
 
 /** Where archived transcript/chat files go (#28): the same choices as the
  * Backups archive. */
@@ -65,14 +66,31 @@ export async function getSettings(): Promise<Settings> {
   };
 }
 
+const SIP_HOST_NAME = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
+const SIP_IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+const SIP_IPV6 = /^\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\]$/;
+
+/** True when a SIP(S) URI has a host that can be called: a host name, IPv4 or
+ * bracketed IPv6, and an optional port from 1 to 65535. Parameters after ";"
+ * are not checked (#105). */
+export function isCallableSipUri(uri: string): boolean {
+  const m = /^sips?:(?:[^\s<>@;:\[\]]+@)?(\[[^\]\s<>]*\]|[^\s<>@;:\[\]]+)(?::(\d{1,5}))?(;[^\s<>]*)?$/i.exec(uri);
+  if (!m) return false;
+  const [, host, port] = m;
+  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return false;
+  if (host.startsWith('[')) return SIP_IPV6.test(host);
+  if (SIP_IPV4.test(host)) return host.split('.').every(o => Number(o) <= 255);
+  return SIP_HOST_NAME.test(host);
+}
+
 export async function updateSettings(actor: string, fields: Partial<Settings>): Promise<Settings> {
   const writes: [keyof Settings, string | null][] = [];
 
   if (fields.siprec_srs_uri !== undefined) {
     const uri = fields.siprec_srs_uri?.trim() || null;
     // pbx-core hands this straight to drachtio as a request URI.
-    if (uri && !/^sips?:[^\s<>]+$/i.test(uri)) {
-      throw createError('siprec_srs_uri must be a SIP URI, e.g. sip:srs@10.0.0.5:5060', 400);
+    if (uri && !isCallableSipUri(uri)) {
+      throw createError('siprec_srs_uri must be a SIP URI with a reachable host and port, e.g. sip:srs@10.0.0.5:5060', 400);
     }
     writes.push(['siprec_srs_uri', uri]);
   }
@@ -93,6 +111,10 @@ export async function updateSettings(actor: string, fields: Partial<Settings>): 
       throw createError('archive_transfer needs type (local or scp) and path', 400);
     }
     if (t.type === 'scp' && (!t.host || !t.user)) throw createError('An SCP archive needs host and user', 400);
+    if (t.type === 'local') {
+      try { resolveLocalArchivePath(t.path.trim()); }
+      catch (e) { throw createError((e as Error).message, 400); }
+    }
     const port = t.port === undefined ? undefined : Number(t.port);
     if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) throw createError('port must be 1-65535', 400);
     writes.push(['archive_transfer', JSON.stringify({
