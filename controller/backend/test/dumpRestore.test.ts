@@ -1,8 +1,10 @@
 // Plain-SQL dump restore: how the dump is split and how it is applied.
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import './dumpRestoreEnv';
-import { parsePlainDump, restorePlainDump, RestoreClient, PG_DUMP_FLAGS } from '../src/services/dumpRestore';
+import { parsePlainDump, restorePlainDump, requireCompleteDump, RestoreClient, PG_DUMP_FLAGS } from '../src/services/dumpRestore';
 
 function fakeClient(opts: { failOn?: string; commitCommand?: string; existingTables?: number } = {}) {
   const calls: string[] = [];
@@ -31,6 +33,8 @@ const SAMPLE = [
   '2\tBob',
   '\\.',
   'CREATE TABLE public.notes (body text);',
+  '-- PostgreSQL database dump complete',
+  '--',
   '',
 ].join('\n');
 
@@ -139,6 +143,8 @@ const CLEAN_SAMPLE = [
   'COPY public.people (id, name) FROM stdin;',
   '1\tAlice',
   '\\.',
+  '-- PostgreSQL database dump complete',
+  '--',
   '',
 ].join('\n');
 
@@ -169,4 +175,51 @@ test('a dump without clear-first lines restores into an empty database', async (
 test('a rolled-back restore says that nothing was changed and gives the database error', async () => {
   const { client } = fakeClient({ failOn: 'notes' });
   await assert.rejects(restorePlainDump(CLEAN_SAMPLE.replace('COPY public.people', 'CREATE TABLE public.notes (x int);\nCOPY public.people'), client), /nothing was changed.*boom/);
+});
+
+test('a dump cut between statements is refused before anything runs (#98)', async () => {
+  // Everything before the first COPY: the drop statements and no data. The trailer is missing.
+  const cut = CLEAN_SAMPLE.split('COPY public.people')[0];
+  const { client, calls } = fakeClient();
+  await assert.rejects(restorePlainDump(cut, client), /incomplete.*Nothing was changed/);
+  assert.deepEqual(calls, []);
+});
+
+test('a dump cut inside a COPY block is still refused', () => {
+  const cut = CLEAN_SAMPLE.split('\\.')[0];
+  assert.throws(() => requireCompleteDump(cut), /incomplete/);
+});
+
+// Real output of pg_dump 16 (plain format, a small test table with two rows).
+const REAL_DUMP = readFileSync(join(__dirname, 'fixtures', 'pg16-plain-dump.sql'), 'utf8');
+// Newer pg_dump releases (16.16 checked) also write a \restrict line at the top and an
+// \unrestrict line after the end marker. Same dump, with those two lines added.
+const REAL_DUMP_NEWER = '\\restrict abc123\n' + REAL_DUMP + '\\unrestrict abc123\n';
+
+test('a dump written by the real pg_dump restores', async () => {
+  const { client, calls } = fakeClient({ existingTables: 0 });
+  await restorePlainDump(REAL_DUMP, client);
+  assert.equal(calls[calls.length - 1], 'query:COMMIT');
+});
+
+test('a dump from a newer pg_dump with the \\unrestrict line restores', async () => {
+  const { client, calls } = fakeClient({ existingTables: 0 });
+  await restorePlainDump(REAL_DUMP_NEWER, client);
+  assert.equal(calls[calls.length - 1], 'query:COMMIT');
+});
+
+test('a real dump cut just before the end marker is refused before anything runs (#98)', async () => {
+  const cut = REAL_DUMP.slice(0, REAL_DUMP.indexOf('-- PostgreSQL database dump complete'));
+  const { client, calls } = fakeClient({ existingTables: 0 });
+  await assert.rejects(restorePlainDump(cut, client), /incomplete/);
+  assert.deepEqual(calls, []);
+});
+
+test('a newer dump cut before the end marker is refused', () => {
+  const cut = REAL_DUMP_NEWER.slice(0, REAL_DUMP_NEWER.indexOf('-- PostgreSQL database dump complete'));
+  assert.throws(() => requireCompleteDump(cut), /incomplete/);
+});
+
+test('data after the end marker is refused', () => {
+  assert.throws(() => requireCompleteDump(REAL_DUMP + '3\tCara\n'), /incomplete/);
 });
