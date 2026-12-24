@@ -4,6 +4,7 @@ import { query } from '../db/pool';
 import { createError } from '../middleware/errorHandler';
 import { checkRecipient } from './encryption';
 import { resolveLocalArchivePath } from './archiveTransfer';
+import { isCallableSipUri } from './sipUri';
 
 /** Where archived transcript/chat files go (#28): the same choices as the
  * Backups archive. */
@@ -64,23 +65,6 @@ export async function getSettings(): Promise<Settings> {
     shift_names: parseNames(raw.get('shift_names')),
     backup_recipient: raw.get('backup_recipient')?.trim() || null,
   };
-}
-
-const SIP_HOST_NAME = /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)*$/;
-const SIP_IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
-const SIP_IPV6 = /^\[[0-9A-Fa-f:.]*:[0-9A-Fa-f:.]*\]$/;
-
-/** True when a SIP(S) URI has a host that can be called: a host name, IPv4 or
- * bracketed IPv6, and an optional port from 1 to 65535. Parameters after ";"
- * are not checked (#105). */
-export function isCallableSipUri(uri: string): boolean {
-  const m = /^sips?:(?:[^\s<>@;:\[\]]+@)?(\[[^\]\s<>]*\]|[^\s<>@;:\[\]]+)(?::(\d{1,5}))?(;[^\s<>]*)?$/i.exec(uri);
-  if (!m) return false;
-  const [, host, port] = m;
-  if (port !== undefined && (Number(port) < 1 || Number(port) > 65535)) return false;
-  if (host.startsWith('[')) return SIP_IPV6.test(host);
-  if (SIP_IPV4.test(host)) return host.split('.').every(o => Number(o) <= 255);
-  return SIP_HOST_NAME.test(host);
 }
 
 export async function updateSettings(actor: string, fields: Partial<Settings>): Promise<Settings> {

@@ -2,7 +2,7 @@
 // path outside the archive folder (#104), both on save, not only at run time.
 import { test } from 'node:test';
 import * as assert from 'node:assert/strict';
-import { isCallableSipUri } from '../src/services/settingsService';
+import { isCallableSipUri } from '../src/services/sipUri';
 import { resolveLocalArchivePath } from '../src/services/archiveTransfer';
 
 test('refuses SIP URIs that cannot be called', () => {
@@ -12,7 +12,7 @@ test('refuses SIP URIs that cannot be called', () => {
 });
 
 test('accepts SIP URIs with a usable host', () => {
-  for (const uri of ['sip:srs@192.0.2.5:5060;transport=tcp', 'sips:srs.example', 'sip:[2001:db8::1]', 'sip:srs@10.0.0.5:5060']) {
+  for (const uri of ['sip:srs@192.0.2.5:5060;transport=tcp', 'sips:srs.example', 'sip:[2001:db8::1]', 'sip:srs@10.0.0.5:5060', 'sip:srs@srs_host:5060', 'sip:srs_host']) {
     assert.equal(isCallableSipUri(uri), true, uri);
   }
 });
