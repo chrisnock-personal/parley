@@ -24,8 +24,10 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
   const [recipient, setRecipient] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [lastArchiveError, setLastArchiveError] = useState<Settings['archive_last_error']>(null);
 
   const apply = (s: Settings) => {
+    setLastArchiveError(s.archive_last_error ?? null);
     setSrsUri(s.siprec_srs_uri ?? '');
     setRetentionDays(s.transcript_retention_days);
     setArchiveOn(s.archive_enabled);
@@ -91,6 +93,12 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
             <span className="c-set-unit">days</span>
           </span>
         </label>
+        {lastArchiveError && (
+          <p className="c-help warn" role="alert">
+            The last archive run failed at {new Date(lastArchiveError.at).toLocaleString()} for group {lastArchiveError.group}:
+            {' '}{lastArchiveError.message}. Nothing has been deleted for that group since; fix the setting and the next run will retry.
+          </p>
+        )}
         <Switch label="Archive before deleting" checked={archiveOn} onChange={setArchiveOn}
           help="Lines about to be deleted are first written to a dated file per group per day (JSONL). If the archive can't be written, nothing is deleted until it can. Groups set to don't keep aren't archived." />
         {archiveOn && (
