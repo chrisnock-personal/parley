@@ -1,4 +1,5 @@
 import { readStream } from './liveStream';
+import { requestHeaders } from './requestHeaders';
 // src/api.ts -thin fetch wrapper for the intercom client's own controller endpoints.
 const BASE = '/api/v1/intercom-client';
 
@@ -90,8 +91,7 @@ function setToken(t: string | null) {
 }
 
 async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (token) headers['Authorization'] = `Bearer ${token}`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...requestHeaders(token) };
   const resp = await fetch(`${BASE}${path}`, { ...opts, headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) } });
   if (!resp.ok) {
     const body = await resp.json().catch(() => ({}));

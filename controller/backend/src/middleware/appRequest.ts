@@ -10,10 +10,15 @@ export const APP_REQUEST_HEADER = 'x-parley-request';
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
+// Every cookie that can carry a login. The console operator session and the
+// intercom client session are both set as cookies by the server, so both
+// need the check.
+export const SESSION_COOKIES = ['intercom_session', 'intercom_client_session'] as const;
+
 export function requireAppRequestHeader(req: Request, res: Response, next: NextFunction): void {
   if (SAFE_METHODS.has(req.method)) return next();
-  const cookie = (req as Request & { cookies?: Record<string, string> }).cookies?.intercom_session;
-  if (!cookie) return next();
+  const cookies = (req as Request & { cookies?: Record<string, string> }).cookies;
+  if (!SESSION_COOKIES.some((name) => cookies?.[name])) return next();
   if (req.headers[APP_REQUEST_HEADER] === '1') return next();
   res.status(403).json({ error: 'This request must come from the Parley web app' });
 }

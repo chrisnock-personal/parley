@@ -394,7 +394,8 @@ export const api = {
   },
 
   async downloadBackup() {
-    const headers: Record<string, string> = {};
+    // The app header is required on cookie writes (see requireAppRequestHeader).
+    const headers: Record<string, string> = { 'X-Parley-Request': '1' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const resp = await fetch(`${BASE}/admin/backup`, { method: 'POST', headers });
     if (!resp.ok) throw new Error(`Backup failed: HTTP ${resp.status}`);

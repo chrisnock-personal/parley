@@ -30,3 +30,21 @@ test('reads with a cookie are never refused', () => {
 test('Bearer clients with no cookie are not affected', () => {
   assert.equal(run('POST', { authorization: 'Bearer abc' }, {}).passed, true);
 });
+
+test('client cookie write without the app header is refused', () => {
+  const out = run('POST', {}, { intercom_client_session: 'tok' });
+  assert.equal(out.passed, false);
+  assert.equal(out.status, 403);
+});
+
+test('client cookie write with the app header goes on', () => {
+  assert.equal(run('PATCH', { 'x-parley-request': '1' }, { intercom_client_session: 'tok' }).passed, true);
+});
+
+test('client cookie read is never refused', () => {
+  assert.equal(run('GET', {}, { intercom_client_session: 'tok' }).passed, true);
+});
+
+test('a write with the app header but a non-app value is refused', () => {
+  assert.equal(run('POST', { 'x-parley-request': 'yes' }, { intercom_client_session: 'tok' }).passed, false);
+});
