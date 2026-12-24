@@ -167,6 +167,16 @@ const NOT_EMPTY_MESSAGE =
   'This backup was made without the clear-first lines, so it can only be restored into an empty database. ' +
   'Nothing was changed. Make a new backup from this version (it includes them), or restore into an empty database.';
 
+// pg_dump always ends a plain dump with this line. A file cut short between
+// statements has no such line and is refused before anything runs (#98).
+export const DUMP_END_LINE = '-- PostgreSQL database dump complete';
+export function requireCompleteDump(dump: string): void {
+  const lines = dump.split('\n').map((l) => l.replace(/\r$/, '').trim()).filter((l) => l !== '');
+  if (lines[lines.length - 1] !== DUMP_END_LINE) {
+    throw new Error('The backup is incomplete: its end-of-dump line is missing, so the file was cut short. Nothing was changed.');
+  }
+}
+
 // A full dump (creates tables) without DROP lines fails on a used database.
 export function needsEmptyDatabase(items: DumpItem[]): boolean {
   const sql = items.filter((i): i is { kind: 'sql'; text: string } => i.kind === 'sql').map((i) => i.text).join('\n');
@@ -176,6 +186,7 @@ export function needsEmptyDatabase(items: DumpItem[]): boolean {
 // Runs a plain dump inside one transaction. Any failure rolls everything back.
 export async function restorePlainDump(dump: string, client: RestoreClient): Promise<void> {
   const items = parsePlainDump(dump);
+  requireCompleteDump(dump);
   if (needsEmptyDatabase(items)) {
     const check = await client.query(
       "SELECT count(*)::int AS n FROM information_schema.tables WHERE table_schema = 'public'"

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import './dumpRestoreEnv';
-import { parsePlainDump, restorePlainDump, RestoreClient, PG_DUMP_FLAGS } from '../src/services/dumpRestore';
+import { parsePlainDump, restorePlainDump, requireCompleteDump, RestoreClient, PG_DUMP_FLAGS } from '../src/services/dumpRestore';
 
 function fakeClient(opts: { failOn?: string; commitCommand?: string; existingTables?: number } = {}) {
   const calls: string[] = [];
@@ -31,6 +31,7 @@ const SAMPLE = [
   '2\tBob',
   '\\.',
   'CREATE TABLE public.notes (body text);',
+  '-- PostgreSQL database dump complete',
   '',
 ].join('\n');
 
@@ -139,6 +140,7 @@ const CLEAN_SAMPLE = [
   'COPY public.people (id, name) FROM stdin;',
   '1\tAlice',
   '\\.',
+  '-- PostgreSQL database dump complete',
   '',
 ].join('\n');
 
@@ -169,4 +171,17 @@ test('a dump without clear-first lines restores into an empty database', async (
 test('a rolled-back restore says that nothing was changed and gives the database error', async () => {
   const { client } = fakeClient({ failOn: 'notes' });
   await assert.rejects(restorePlainDump(CLEAN_SAMPLE.replace('COPY public.people', 'CREATE TABLE public.notes (x int);\nCOPY public.people'), client), /nothing was changed.*boom/);
+});
+
+test('a dump cut between statements is refused before anything runs (#98)', async () => {
+  // Everything before the first COPY: the drop statements and no data. The trailer is missing.
+  const cut = CLEAN_SAMPLE.split('COPY public.people')[0];
+  const { client, calls } = fakeClient();
+  await assert.rejects(restorePlainDump(cut, client), /incomplete.*Nothing was changed/);
+  assert.deepEqual(calls, []);
+});
+
+test('a dump cut inside a COPY block is still refused', () => {
+  const cut = CLEAN_SAMPLE.split('\\.')[0];
+  assert.throws(() => requireCompleteDump(cut), /incomplete/);
 });
