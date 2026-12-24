@@ -3,6 +3,7 @@ import express from 'express';
 import http from 'http';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
+import { requireAppRequestHeader } from './middleware/appRequest';
 
 import config from './config';
 import { pool } from './db/pool';
@@ -57,6 +58,7 @@ async function main() {
   }
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
+  app.use(requireAppRequestHeader);
 
   app.use('/api/v1/auth', authRoutes);
   app.use('/api/v1/endpoints', endpointRoutes);

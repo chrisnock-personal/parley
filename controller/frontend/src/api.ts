@@ -246,7 +246,7 @@ function setToken(t: string | null) {
 }
 
 async function req<T>(path: string, opts: RequestInit = {}): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Parley-Request': '1' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const resp = await fetch(`${BASE}${path}`, { ...opts, headers: { ...headers, ...(opts.headers as Record<string, string> | undefined) } });
   if (!resp.ok) {
@@ -411,7 +411,7 @@ export const api = {
   async restoreBackup(sqlText: string) {
     return req<{ ok: boolean; message: string }>('/admin/restore', {
       method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
+      headers: { 'Content-Type': 'application/octet-stream' },
       body: sqlText,
     });
   },
