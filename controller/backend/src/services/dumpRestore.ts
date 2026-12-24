@@ -170,9 +170,19 @@ const NOT_EMPTY_MESSAGE =
 // pg_dump always ends a plain dump with this line. A file cut short between
 // statements has no such line and is refused before anything runs (#98).
 export const DUMP_END_LINE = '-- PostgreSQL database dump complete';
+// pg_dump ends a plain dump with the marker line, then '--' comment lines and, in newer
+// releases, an '\unrestrict <token>' line. Anything else after the marker is not expected.
 export function requireCompleteDump(dump: string): void {
-  const lines = dump.split('\n').map((l) => l.replace(/\r$/, '').trim()).filter((l) => l !== '');
-  if (lines[lines.length - 1] !== DUMP_END_LINE) {
+  const lines = dump.split('\n').map((l) => l.replace(/\r$/, ''));
+  let marker = -1;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].trim() === DUMP_END_LINE) { marker = i; break; }
+  }
+  const trailerOk = marker !== -1 && lines.slice(marker + 1).every((l) => {
+    const t = l.trim();
+    return t === '' || t.startsWith('--') || /^\\unrestrict\s/.test(t);
+  });
+  if (!trailerOk) {
     throw new Error('The backup is incomplete: its end-of-dump line is missing, so the file was cut short. Nothing was changed.');
   }
 }
