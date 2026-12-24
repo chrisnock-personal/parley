@@ -71,9 +71,13 @@ router.post('/backup', async (req: Request, res: Response, next: NextFunction) =
 // other route keeps using express.json() untouched. (WTNF's own comment on
 // its equivalent route claims this wiring exists in its index.ts; it
 // doesn't -this fixes that gap properly rather than repeating it.)
-router.post('/restore', express.text({ type: '*/*', limit: '50mb' }),
+router.post('/restore', express.text({ type: ['application/octet-stream', 'application/sql'], limit: '50mb' }),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
+      if (typeof req.body !== 'string') {
+        res.status(415).json({ error: 'Send the dump as application/octet-stream' });
+        return;
+      }
       if (typeof req.body === 'string' && req.body.startsWith('age-encryption.org')) {
         throw new Error('This backup is encrypted. Decrypt it with your backup key first (age -d -i key.txt file.sql.age > file.sql), then restore the .sql file');
       }
