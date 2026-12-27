@@ -146,9 +146,13 @@ services:
       LOG_READER_TLS_CERT: ${LOG_READER_TLS_CERT:-}
       LOG_READER_TLS_KEY: ${LOG_READER_TLS_KEY:-}
     volumes:
-      # Rootless podman's socket for uid 1000; needs `systemctl --user enable
-      # --now podman.socket` on the host.
-      - /run/user/1000/podman/podman.sock:/run/podman/podman.sock:Z
+      # Rootless podman's socket directory for uid 1000. The directory must exist
+      # before `up` (README: `mkdir -p /run/user/1000/podman`); then enable the
+      # socket with `systemctl --user enable --now podman.socket` whenever. The
+      # directory is mounted, not the socket file: a file mount made an empty
+      # directory at the socket's path when the socket was missing at start, and
+      # that blocked log-reader after the socket was enabled (#107).
+      - /run/user/1000/podman:/run/podman:Z
       # For TLS, mount the certificate and key read-only, e.g.:
       # - ${LOG_READER_TLS_CERT_HOST}:/etc/parley/log-reader/cert.pem:ro
       # - ${LOG_READER_TLS_KEY_HOST}:/etc/parley/log-reader/key.pem:ro

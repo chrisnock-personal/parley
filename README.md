@@ -375,6 +375,7 @@ cp .env.example .env
 # INTERNAL_API_TOKEN (`openssl rand -hex 24` each). There are no defaults:
 # the stack refuses to start without them.
 
+mkdir -p /run/user/1000/podman   # log-reader's socket directory (see the Health page section)
 podman-compose up -d --build
 ```
 - Controller UI: `https://<host>:8445` (plain `http://<host>:8080` serves
@@ -443,6 +444,14 @@ On SELinux-enforcing hosts (Fedora/RHEL), `log-reader` runs with
 connecting to the podman socket whatever the file permissions, and no stock
 boolean covers it. Every other container stays confined. Without the socket,
 the log viewer shows an error and everything else works.
+
+The stack can start before the socket is enabled. Create the socket's
+directory first; `log-reader` mounts the directory, not the socket file, so
+enabling the socket later works without restarting the stack or deleting
+anything (#107):
+```bash
+mkdir -p /run/user/1000/podman   # before podman-compose up
+```
 
 ### TLS
 `controller-frontend` creates a small **local CA** on first start, and that
