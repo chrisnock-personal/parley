@@ -44,9 +44,14 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
   useEffect(() => { void load(); }, [load]);
 
   async function save() {
+    // GH #102: a row with no time, or two rows with the same time, used to be
+    // dropped on Save and reported as saved. Refuse both instead.
+    const times = shifts.map((r) => r.time);
+    if (times.some((t) => !t)) { onError('Every shift needs a start time. Set it or remove the row.'); return; }
+    if (new Set(times).size !== times.length) { onError('Two shifts start at the same time. Give each its own time, or remove one.'); return; }
     setBusy(true); setMessage(null);
     try {
-      const rows = shifts.filter((r) => r.time);
+      const rows = shifts;
       apply(await api.updateSettings({
         siprec_srs_uri: srsUri.trim() || null,
         transcript_retention_days: retentionDays,
