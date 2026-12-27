@@ -4,7 +4,7 @@
 // recorded, their groups and intercom keys, password reset and delete.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, DirectoryUser, DirectoryUserButton, Group, LiveRegistration } from './api';
-import { Avatar, Icon, Switch } from './ui';
+import { Avatar, Icon, RemoveButton, Switch, confirmAction } from './ui';
 
 export default function PeoplePage({ users, groups, registrations, canEdit, isAdmin, onChanged, onError, initialId = null }: {
   users: DirectoryUser[]; groups: Group[]; registrations: LiveRegistration[]; initialId?: string | null;
@@ -174,7 +174,7 @@ function PersonDetail({ user, users, groups, online, canEdit, isAdmin, onChanged
         {groupButtons.map((b) => (
           <span key={b.id} className="c-chip">
             {b.target_group_name}
-            {canEdit && <button aria-label={`Remove ${b.target_group_name}`} onClick={() => run(() => api.removeDirectoryUserButton(user.id, b.id))}><Icon name="x" size={12} /></button>}
+            {canEdit && <RemoveButton label={`Remove ${b.target_group_name}`} onClick={() => run(() => api.removeDirectoryUserButton(user.id, b.id))} />}
           </span>
         ))}
         {!groupButtons.length && <span className="c-help">No groups yet.</span>}
@@ -197,7 +197,7 @@ function PersonDetail({ user, users, groups, online, canEdit, isAdmin, onChanged
               <Avatar name={label} id={b.target_extension ?? ''} size={24} />
               <span className="c-grow">{label}</span>
               <span className="c-mono">{b.target_extension}</span>
-              {canEdit && <button className="c-icon-btn" aria-label={`Remove key for ${label}`} onClick={() => run(() => api.removeDirectoryUserButton(user.id, b.id))}><Icon name="x" size={14} /></button>}
+              {canEdit && <RemoveButton label={`Remove key for ${label}`} onClick={() => run(() => api.removeDirectoryUserButton(user.id, b.id))} />}
             </div>
           );
         })}
@@ -226,12 +226,18 @@ function PersonDetail({ user, users, groups, online, canEdit, isAdmin, onChanged
             onClick={() => run(() => api.updateDirectoryUser(user.id, { name: name.trim(), extension: extension.trim() }), 'Saved.')}>Save changes</button>
           {isAdmin && !resetting && <button className="c-btn" onClick={() => setResetting(true)}>Reset password</button>}
           <span className="c-grow" />
-          {isAdmin && (
-            <button className="c-btn danger" disabled={busy} onClick={async () => {
-              if (!window.confirm(`Delete ${user.name} (${user.extension})? Their groups and keys go too, and they can no longer log in.`)) return;
-              try { await api.deleteDirectoryUser(user.id); onDeleted(); } catch (err) { onError((err as Error).message); }
-            }}>Delete</button>
-          )}
+        </div>
+      )}
+      {canEdit && isAdmin && (
+        <div className="c-danger-row">
+          <div className="c-danger-text">
+            <strong>Delete this person</strong>
+            <span className="c-help">Their groups and keys go too, and they can no longer log in.</span>
+          </div>
+          <button className="c-btn danger" disabled={busy} onClick={async () => {
+            if (!(await confirmAction({ title: `Delete ${user.name}?`, message: `${user.name} (${user.extension}) can no longer log in, and their groups and keys go too. This cannot be undone.`, action: `Delete ${user.name}`, danger: true }))) return;
+            try { await api.deleteDirectoryUser(user.id); onDeleted(); } catch (err) { onError((err as Error).message); }
+          }}>Delete person</button>
         </div>
       )}
     </div>

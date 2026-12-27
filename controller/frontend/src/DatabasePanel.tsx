@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, BackupInfo, DbStats, PurgeableTable } from './api';
+import { confirmAction } from './ui';
 
 export default function DatabasePanel({ onError }: { onError: (msg: string) => void }) {
   const [info, setInfo] = useState<BackupInfo | null>(null);
@@ -32,7 +33,7 @@ export default function DatabasePanel({ onError }: { onError: (msg: string) => v
   }
 
   async function runRestore(file: File) {
-    if (!window.confirm(`Restore from "${file.name}"? This applies directly against the live database and cannot be undone.`)) return;
+    if (!(await confirmAction({ title: `Restore from "${file.name}"?`, message: 'This applies directly against the live database and cannot be undone.', action: 'Restore database', danger: true }))) return;
     setBusy('restore'); setMessage(null);
     try {
       const text = await file.text();
@@ -51,7 +52,7 @@ export default function DatabasePanel({ onError }: { onError: (msg: string) => v
   }
 
   async function runPurge() {
-    if (!window.confirm(`Delete ${purgeTable} rows older than ${purgeDays} days? This cannot be undone.`)) return;
+    if (!(await confirmAction({ title: `Delete old ${purgeTable} rows?`, message: `Deletes ${purgeTable} rows older than ${purgeDays} days. This cannot be undone.`, action: `Delete rows older than ${purgeDays} days`, danger: true }))) return;
     setBusy('purge'); setMessage(null);
     try { const res = await api.purgeTable(purgeTable, purgeDays); setMessage(res.message + ` (${res.deleted} rows)`); await load(); }
     catch (err) { onError((err as Error).message); }

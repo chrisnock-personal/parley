@@ -109,6 +109,7 @@ const VIEW_KEY = 'parley-console-view';
 
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);   // phone: the More sheet in the bottom tab bar
   const [checkedSession, setCheckedSession] = useState(false);
   const [view, setViewState] = useState<View>(() => {
     try { return (localStorage.getItem(VIEW_KEY) as View) || 'live'; } catch { return 'live'; }
@@ -181,6 +182,7 @@ export default function App() {
   const canEdit = isAdmin || user.role === 'editor';
   const systemNav = isAdmin ? SYSTEM_NAV : [];
   const current = (isAdmin || MAIN_NAV.some((n) => n.id === view)) ? view : 'live';
+  const tabs = MAIN_NAV.filter((n) => n.id !== 'conversations' || canEdit);
   const navButton = (n: typeof MAIN_NAV[number]) => (
     <button key={n.id} className={`c-nav-item${current === n.id ? ' on' : ''}`} aria-current={current === n.id ? 'page' : undefined}
       onClick={() => { setError(null); setView(n.id); }}>
@@ -201,6 +203,31 @@ export default function App() {
           <button className="c-linkbtn" onClick={() => { void api.logout(); setUser(null); }}>Sign out</button>
         </div>
       </nav>
+
+      {/* Phone: a bottom tab bar with the main pages and More (system pages, sign out). */}
+      <nav className="c-tabs" aria-label="Console tabs">
+        {tabs.map((n) => (
+          <button key={n.id} className={`c-tab${current === n.id ? ' on' : ''}`} aria-current={current === n.id ? 'page' : undefined}
+            onClick={() => { setError(null); setView(n.id); setMoreOpen(false); }}>
+            <Icon name={n.icon} /><span>{n.label}</span>
+          </button>
+        ))}
+        <button className={`c-tab${systemNav.some((n) => n.id === current) ? ' on' : ''}`} aria-expanded={moreOpen}
+          aria-controls="c-more-sheet" onClick={() => setMoreOpen((o) => !o)}>
+          <Icon name="more" /><span>More</span>
+        </button>
+      </nav>
+      {moreOpen && (
+        <div className="c-more-sheet" id="c-more-sheet">
+          {systemNav.map((n) => (
+            <button key={n.id} className={`c-nav-item${current === n.id ? ' on' : ''}`} aria-current={current === n.id ? 'page' : undefined}
+              onClick={() => { setError(null); setView(n.id); setMoreOpen(false); }}>
+              <Icon name={n.icon} /> {n.label}
+            </button>
+          ))}
+          <button className="c-nav-item" onClick={() => { setMoreOpen(false); void api.logout(); setUser(null); }}>Sign out ({user.email})</button>
+        </div>
+      )}
 
       <main className="c-main">
         {error && <div className="error-banner c-banner">{error}<button className="c-linkbtn" onClick={() => setError(null)}>Dismiss</button></div>}

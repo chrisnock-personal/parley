@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ArchiveTransfer, CertInfo, ControlClient, DirectoryUser, DirectoryUserButton, Settings } from './api';
-import { Switch } from './ui';
+import { Switch, confirmAction } from './ui';
 
 // Global settings (admin-only), one card per area: the SIP-REC recording
 // server; how long group transcripts and chat are kept (groups can override
@@ -239,7 +239,7 @@ function ControlClientsCard({ onError }: { onError: (msg: string) => void }) {
   }
 
   async function revoke(c: ControlClient) {
-    if (!window.confirm(`Revoke ${c.name}? Its buttons stop working immediately.`)) return;
+    if (!(await confirmAction({ title: `Revoke ${c.name}?`, message: 'Its buttons stop working immediately.', action: `Revoke ${c.name}`, danger: true }))) return;
     try { await api.revokeControlClient(c.id); await load(); }
     catch (err) { onError((err as Error).message); }
   }
@@ -333,7 +333,7 @@ function HostKey({ onError }: { onError: (msg: string) => void }) {
   useEffect(() => { load(); }, [load]);
   if (!info?.host) return null;
   const forget = async () => {
-    if (!window.confirm(`Forget ${info.host}'s host key? The next archive will trust and pin whatever key the server shows then.`)) return;
+    if (!(await confirmAction({ title: `Forget ${info.host}'s host key?`, message: 'The next archive will trust and pin whatever key the server shows then.', action: 'Forget host key', danger: true }))) return;
     try { await api.forgetArchiveHostKey(); load(); } catch (e) { onError((e as Error).message); }
   };
   return (
@@ -374,7 +374,7 @@ function TlsCard({ onError }: { onError: (msg: string) => void }) {
     } catch (e) { onError((e as Error).message); } finally { setBusy(false); }
   };
   const revert = async () => {
-    if (!window.confirm("Go back to Parley's own certificate? Devices that haven't installed Parley's CA will warn again.")) return;
+    if (!(await confirmAction({ title: "Go back to Parley's own certificate?", message: "Devices that haven't installed Parley's CA will warn again.", action: "Go back to Parley's certificate" }))) return;
     try { await api.removeTls(); setNote("Going back to Parley's own certificate within about 10 seconds."); load(); reloadSoon(); }
     catch (e) { onError((e as Error).message); }
   };

@@ -4,7 +4,7 @@
 // name and dial code, talk mode, features, who has it, and who's in it.
 import { useCallback, useEffect, useState } from 'react';
 import { api, DirectoryUser, Group, GroupHolder, LiveCall, LiveTalking } from './api';
-import { Avatar, Icon, Switch, TALK_LABEL, TalkMode, since, talkModeFields, talkModeOf } from './ui';
+import { Avatar, Icon, RemoveButton, Switch, TALK_LABEL, TalkMode, confirmAction, since, talkModeFields, talkModeOf } from './ui';
 
 export default function GroupsPage({ groups, users, calls, talking, canEdit, isAdmin, onChanged, onError }: {
   groups: Group[]; users: DirectoryUser[]; calls: LiveCall[]; talking: LiveTalking[];
@@ -223,7 +223,7 @@ function GroupDetail({ group, users, inNow, talking, canEdit, isAdmin, onChanged
               onClick={() => run(() => api.setHolderModerator(group.id, h.button_id, !h.can_moderate))}>
               Moderator
             </button>
-            {canEdit && <button aria-label={`Remove ${h.name}`} onClick={() => run(() => api.removeDirectoryUserButton(h.user_id, h.button_id))}><Icon name="x" size={12} /></button>}
+            {canEdit && <RemoveButton label={`Remove ${h.name}`} onClick={() => run(() => api.removeDirectoryUserButton(h.user_id, h.button_id))} />}
           </span>
         ))}
         {!holders.length && <span className="c-help">Nobody has this group yet.</span>}
@@ -257,7 +257,7 @@ function GroupDetail({ group, users, inNow, talking, canEdit, isAdmin, onChanged
           <span className="c-grow" />
           {isAdmin && (
             <button className="c-btn danger" disabled={busy} onClick={async () => {
-              if (!window.confirm(`Delete ${group.name}? Everyone who has it loses it from their intercom client.`)) return;
+              if (!(await confirmAction({ title: `Delete ${group.name}?`, message: 'Everyone who has it loses it from their intercom client. This cannot be undone.', action: `Delete ${group.name}`, danger: true }))) return;
               try { await api.deleteGroup(group.id); onDeleted(); } catch (err) { onError((err as Error).message); }
             }}>Delete group</button>
           )}

@@ -43,6 +43,7 @@ export function Switch({ checked, onChange, label, help, disabled, disabledReaso
 }
 
 const PATHS: Record<string, string> = {
+  more: 'M5 12h.01 M12 12h.01 M19 12h.01',
   live: 'M3 12h4l3-8 4 16 3-8h4',
   people: 'M9 4.5a3.5 3.5 0 1 0 0 7a3.5 3.5 0 1 0 0-7 M2.5 20a6.5 6.5 0 0 1 13 0 M16 4.5a3.5 3.5 0 0 1 0 7 M18 14a6 6 0 0 1 3.5 6',
   groups: 'M4 6h16 M4 12h16 M4 18h10',
@@ -80,4 +81,59 @@ export function talkModeOf(g: { mode: 'talkback' | 'announce'; ptt_default: bool
 export const TALK_LABEL: Record<TalkMode, string> = { open: 'Open mic', ptt: 'Push to talk', listen: 'Listen only' };
 export function talkModeFields(t: TalkMode): { mode: 'talkback' | 'announce'; ptt_default: boolean } {
   return t === 'listen' ? { mode: 'announce', ptt_default: false } : { mode: 'talkback', ptt_default: t === 'ptt' };
+}
+
+export type ConfirmOpts = { title: string; message: string; action: string; danger?: boolean };
+
+// One styled dialog in place of window.confirm. It names the consequence and the
+// button ("Delete Floor Manager", not "OK"). Resolves true only on that button.
+export function confirmAction({ title, message, action, danger = false }: ConfirmOpts): Promise<boolean> {
+  return new Promise((resolve) => {
+    const dlg = document.createElement('dialog');
+    dlg.className = 'c-confirm';
+    dlg.setAttribute('aria-labelledby', 'c-confirm-title');
+    dlg.setAttribute('aria-describedby', 'c-confirm-msg');
+    const h = document.createElement('h2');
+    h.id = 'c-confirm-title';
+    h.textContent = title;
+    const p = document.createElement('p');
+    p.id = 'c-confirm-msg';
+    p.textContent = message;
+    const row = document.createElement('div');
+    row.className = 'c-actions';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'c-btn';
+    cancel.textContent = 'Cancel';
+    const ok = document.createElement('button');
+    ok.type = 'button';
+    ok.className = `c-btn ${danger ? 'danger' : 'primary'}`;
+    ok.textContent = action;
+    row.append(cancel, ok);
+    dlg.append(h, p, row);
+    document.body.append(dlg);
+    let done = false;
+    const finish = (value: boolean) => {
+      if (done) return;
+      done = true;
+      dlg.close();
+      dlg.remove();
+      resolve(value);
+    };
+    cancel.addEventListener('click', () => finish(false));
+    ok.addEventListener('click', () => finish(true));
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); finish(false); });  // Escape
+    dlg.showModal();
+    cancel.focus();
+  });
+}
+
+// "Remove" text on wide screens; the × alone on phones, with a 44 px hit area (see styles.css).
+export function RemoveButton({ label, onClick, disabled }: { label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button type="button" className="c-remove" aria-label={label} disabled={disabled} onClick={onClick}>
+      <span className="c-remove-text">Remove</span>
+      <span className="c-remove-x" aria-hidden="true"><Icon name="x" size={12} /></span>
+    </button>
+  );
 }

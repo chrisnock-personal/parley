@@ -502,3 +502,55 @@ button.c-btn.wide { width: 100%; }
 .c-tls-now code { font-size: 11px; word-break: break-all; }
 .c-tls-files { grid-template-columns: 1fr 1fr; }
 .c-tls-files input[type=file] { height: auto; padding: 8px; }
+
+/* ── #87: styled confirm, Remove buttons, Danger row ── */
+dialog.c-confirm { background: var(--panel); color: var(--text); border: 1px solid #343b44; border-radius: 12px; padding: 20px; max-width: min(440px, calc(100vw - 32px)); }
+dialog.c-confirm::backdrop { background: rgba(0, 0, 0, 0.55); }
+dialog.c-confirm h2 { margin: 0 0 8px; font-size: 17px; }
+dialog.c-confirm p { margin: 0 0 16px; color: var(--text-dim); font-size: 14px; line-height: 1.5; }
+dialog.c-confirm .c-actions { justify-content: flex-end; }
+.c-remove { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #343b44; border-radius: 8px; background: none; color: var(--text-dim); font: inherit; font-size: 12px; padding: 2px 8px; cursor: pointer; }
+.c-remove:hover:not(:disabled) { background: var(--panel-2); color: var(--text); }
+.c-remove:disabled { opacity: 0.5; cursor: default; }
+.c-chip .c-remove { height: 22px; }
+.c-remove-x { display: none; }
+.c-danger-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--red); border-radius: 10px; }
+.c-danger-text { flex: 1 1 240px; display: grid; gap: 2px; }
+@media (max-width: 600px) {
+  .c-remove { min-width: 44px; min-height: 44px; border: none; padding: 0; justify-content: center; }
+  .c-remove-text { display: none; }
+  .c-remove-x { display: inline-flex; }
+  .c-chip .c-remove { height: 44px; }
+}
+
+/* ── #88: phone navigation, Groups cards, People name first ── */
+.c-tabs { display: none; }
+@media (max-width: 720px) {
+  .c-nav { flex-direction: row; align-items: center; padding: 10px 14px; height: auto; position: sticky; top: 0; z-index: 5; }
+  .c-nav > :not(.c-brand) { display: none; }   /* the tab bar and More sheet carry the links on phones */
+  .c-nav .c-brand { padding: 0; margin: 0; }
+  .c-main { padding-bottom: 84px; }
+  .c-tabs { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; background: #15181c; border-top: 1px solid #22272e;
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); }
+  .c-tab { flex: 1 1 0; min-height: 56px; min-width: 44px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    border: none; background: none; color: var(--text-dim); font: inherit; font-size: 12px; border-radius: 10px; cursor: pointer; }
+  .c-tab.on { color: var(--text); background: var(--panel); box-shadow: inset 0 0 0 1px var(--line); }
+  .c-more-sheet { position: fixed; left: 8px; right: 8px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 11; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 14px; padding: 8px; display: grid; gap: 2px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+  .c-more-sheet .c-nav-item { min-height: 44px; }
+  /* Groups: one card per group. */
+  .c-row-head.group-cols { display: none; }
+  .group-cols { grid-template-columns: minmax(0, 1fr); row-gap: 2px; padding: 10px 0; }
+  .group-cols > span { padding: 2px 12px; }
+  /* People: name and online first; the other columns scroll sideways, with an edge. */
+  .c-list-body { overflow-x: auto; }
+  .people-cols { min-width: 460px; grid-template-columns: minmax(180px, 1fr) 64px 80px 80px 120px; column-gap: 12px; }
+  .people-cols > :nth-child(1) { order: 0; }
+  .people-cols > :nth-child(4) { order: 1; }
+  .people-cols > :nth-child(2) { order: 2; }
+  .people-cols > :nth-child(3) { order: 3; }
+  .people-cols > :nth-child(5) { order: 4; }
+  .people-cols > span:last-child { display: flex; }
+  .c-list { box-shadow: inset -18px 0 14px -14px rgba(0, 0, 0, .6); }
+}
+.c-row-head { column-gap: 12px; }
