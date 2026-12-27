@@ -133,6 +133,8 @@ export async function updateSettings(actor: string, fields: Partial<Settings>): 
     if (!Array.isArray(s) || !s.length || s.length > 12 || !s.every((x) => typeof x === 'string' && HHMM.test(x))) {
       throw createError('shift_starts must be 1-12 times like 06:00', 400);
     }
+    // GH #102: a repeated time used to be merged silently, losing its name.
+    if (new Set(s).size !== s.length) throw createError('Two shifts start at the same time; give each its own time', 400);
     writes.push(['shift_starts', [...new Set(s)].sort().join(',')]);
   }
   if (fields.shift_timezone !== undefined) {
