@@ -412,6 +412,11 @@ section.c-col .c-h2 { padding: 0; }
 .c-muted-note { color: var(--red); font-size: 12px; }
 .c-live-help { margin: 0; padding: 8px 16px 12px 28px; }
 /* Mute everyone but… (issue #24): one row per group, one Undo. */
+/* Live screen review (issue #94): space under the card heading, SIP status as a bar with a word. */
+.c-bulk-card > .c-help { margin-bottom: 12px; }
+.c-bulk-row .c-btn { white-space: nowrap; }
+.c-status-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #2e1518; border: 1px solid var(--red); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; color: var(--text); font-size: 13px; }
+.c-status-word { font-weight: 700; font-size: 12px; color: var(--red); background: rgba(229, 103, 90, 0.15); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
 .c-bulk-row { flex-wrap: wrap; }
 .c-bulk-row .c-muted-note { margin-top: 4px; }
 .c-bulk-picker { display: flex; flex-direction: column; gap: 4px; padding: 10px 16px 12px 28px; }

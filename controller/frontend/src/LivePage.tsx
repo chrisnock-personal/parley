@@ -81,8 +81,14 @@ export default function LivePage({ users, groups, registrations, calls, talking,
     <div className="c-page">
       <div className="c-page-head">
         <h1>Live</h1>
-        <span className="c-mono">{liveError ? `Can't reach the SIP core: ${liveError}` : 'updates every few seconds'}</span>
+        <span className="c-mono">{liveError ? '' : 'updates every few seconds'}</span>
       </div>
+      {liveError && (
+        <div className="c-status-bar" role="status">
+          <span className="c-status-word">Down</span>
+          <span>Can't reach the SIP core. Calls cannot be placed until it is back. <span className="c-mono">({liveError})</span></span>
+        </div>
+      )}
 
       <div className="c-stats">
         <div className="c-card c-stat"><b>{users.filter((u) => online.has(u.extension)).length}<small> / {users.length}</small></b><span>people online</span></div>
@@ -144,8 +150,8 @@ export default function LivePage({ users, groups, registrations, calls, talking,
             {!inUse.length && <div className="c-empty">No group calls right now.</div>}
           </section>
 
-          <section className="c-card">
-            <h2 className="c-h2">Mute everyone but…</h2>
+          <section className="c-card c-bulk-card">
+            <h2 className="c-h2">Mute others</h2>
             <p className="c-help">Pick the people who keep talking in a group; everyone else is muted in one step. Undo puts back whoever was already muted before.</p>
             {groups.map((g) => {
               const active = activeBulk(g.dial_code);
@@ -163,7 +169,7 @@ export default function LivePage({ users, groups, registrations, calls, talking,
                           onClick={() => void undoBulk(g.dial_code)}>Undo bulk mute</button>
                       : <button className="c-btn small" disabled={!canEdit || !!picking}
                           title={canEdit ? undefined : 'Editors and admins only'}
-                          onClick={() => void openPicker(g)}>Mute everyone but…</button>}
+                          onClick={() => void openPicker(g)}>Mute others</button>}
                   </div>
                   {pickingThis && (
                     <div className="c-live-members c-bulk-picker">
