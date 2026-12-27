@@ -67,6 +67,8 @@ services:
       JWT_TTL:          "8h"
       ADMIN_EMAIL:      ${ADMIN_EMAIL:-admin@intercom.local}
       ADMIN_PASSWORD:   ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # Set to true in .env for one start to set the admin password back to ADMIN_PASSWORD (#117). Off by default.
+      ADMIN_PASSWORD_RESET: ${ADMIN_PASSWORD_RESET:-false}
       CORS_ORIGIN:      ${CORS_ORIGIN:-}   # empty = same-origin only (see config.ts)
       # Control API HTTPS enforcement (issue #8 review): default false. Set
       # CONTROL_ALLOW_PLAIN_HTTP=true ONLY on a trusted LAN, together with the
