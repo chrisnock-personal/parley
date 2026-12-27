@@ -375,7 +375,7 @@ cp .env.example .env
 # INTERNAL_API_TOKEN (`openssl rand -hex 24` each). There are no defaults:
 # the stack refuses to start without them.
 
-mkdir -p /run/user/1000/podman   # log-reader's socket directory (see the Health page section)
+# Once per host, first: log-reader's socket directory (see "The Health page's log viewer").
 podman-compose up -d --build
 ```
 - Controller UI: `https://<host>:8445` (plain `http://<host>:8080` serves
@@ -446,12 +446,18 @@ boolean covers it. Every other container stays confined. Without the socket,
 the log viewer shows an error and everything else works. The error says what
 is missing and gives the `systemctl` command above (#106).
 
-The stack can start before the socket is enabled. Create the socket's
-directory first; `log-reader` mounts the directory, not the socket file, so
-enabling the socket later works without restarting the stack or deleting
-anything (#107):
+The stack can start before the socket is enabled: `log-reader` mounts the
+socket's directory, not the socket file, so enabling the socket later works
+without restarting the stack or deleting anything (#107). The directory has to
+exist when the stack starts, and it lives under `/run`, which is emptied at
+every reboot. Run this once, as the user who runs the stack, and systemd makes
+the directory now and after each reboot, whether or not `podman.socket` is
+enabled:
 ```bash
-mkdir -p /run/user/1000/podman   # before podman-compose up
+mkdir -p ~/.config/user-tmpfiles.d
+echo 'd %t/podman 0755 - - -' > ~/.config/user-tmpfiles.d/parley-podman.conf
+systemctl --user enable systemd-tmpfiles-setup.service   # usually on already
+systemd-tmpfiles --user --create
 ```
 
 ### TLS
