@@ -33,8 +33,8 @@ test('a restore upload is sent as a dump with the app header and reports success
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Console' }).getByRole('button', { name: 'Backups' }).click();
   await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible();
-  page.once('dialog', (d) => d.accept());
   await page.locator('input[type=file][accept=".sql"]').setInputFiles(dump);
+  await page.locator('dialog.c-confirm').getByRole('button', { name: 'Restore database' }).click();
 
   await expect(page.getByText('Restore completed')).toBeVisible();
   expect(seen).toHaveLength(1);

@@ -20,7 +20,7 @@ export default function HealthPanel({ onError }: { onError: (msg: string) => voi
   const [warnings, setWarnings] = useState<ConfigWarning[]>([]);
   const [service, setService] = useState<(typeof SERVICES)[number]>('pbx-core');
   const [logs, setLogs] = useState<ContainerLogs | null>(null);
-  const [logTab, setLogTab] = useState<'all' | 'errors'>('all');
+  const [logTab, setLogTab] = useState<'all' | 'errors'>('errors');
   const [logsLoading, setLogsLoading] = useState(false);
 
   const loadHealth = useCallback(async () => {
@@ -141,7 +141,7 @@ export default function HealthPanel({ onError }: { onError: (msg: string) => voi
           </div>
           <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
             <button className={logTab === 'all' ? 'primary tiny' : 'ghost tiny'} onClick={() => setLogTab('all')}>All lines</button>
-            <button className={logTab === 'errors' ? 'primary tiny' : 'ghost tiny'} onClick={() => setLogTab('errors')}>Errors/warnings only</button>
+            <button className={logTab === 'errors' ? 'primary tiny' : 'ghost tiny'} onClick={() => setLogTab('errors')}>Errors and warnings only</button>
             <button className="ghost tiny" disabled={logsLoading} onClick={() => void loadLogs(service)}>↻ Refresh</button>
           </div>
           <div className="log-viewer">
