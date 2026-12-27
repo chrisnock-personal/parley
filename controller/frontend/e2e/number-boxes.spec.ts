@@ -9,11 +9,16 @@ const base = {
   archive_last_error: null,
 };
 
-async function openSettings(page: import('@playwright/test').Page, body = base) {
+async function openSettings(page: import('@playwright/test').Page, body = base, extra: { people?: unknown[]; controlPosts?: Record<string, unknown>[] } = {}) {
   const saves: Record<string, unknown>[] = [];
   await page.route('**/api/v1/**', async (route: Route) => {
     const path = new URL(route.request().url()).pathname;
     const json = (data: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    if (path.endsWith('/admin/control-clients') && route.request().method() === 'POST') {
+      extra.controlPosts?.push(JSON.parse(route.request().postData() ?? '{}'));
+      return json({ id: 'c1', token: 'tok-test-123' });
+    }
+    if (path.endsWith('/directory-users') && route.request().method() === 'GET') return json(extra.people ?? []);
     if (path.endsWith('/settings') && route.request().method() !== 'GET') {
       saves.push(JSON.parse(route.request().postData() ?? '{}'));
       return json(body);
@@ -65,4 +70,27 @@ test('an empty SCP port is refused, not replaced with 22', async ({ page }) => {
   expect(saves).toEqual([]);
   await port.fill('2200');
   await expect(port).toHaveValue('2200');
+});
+
+test('the token "Expires in" box can be cleared, retyped and sends what was typed', async ({ page }) => {
+  const controlPosts: Record<string, unknown>[] = [];
+  await openSettings(page, base, {
+    people: [{ id: 'u2', name: 'Desk One', extension: '201', enabled: true }],
+    controlPosts,
+  });
+  await page.getByLabel('Name', { exact: true }).fill('Desk tablet');
+  await page.getByLabel('Desk user').selectOption('u2');
+  await page.getByLabel('Join groups').check();
+  const days = page.getByLabel(/Expires in/);
+  await expect(days).toHaveValue('90');
+  await days.fill('');
+  await expect(days).toHaveValue('');
+  await page.getByRole('button', { name: 'Issue token' }).click();
+  await expect(page.locator('.error-banner')).toContainText('Expires in must be a whole number of days, 1 to 90');
+  expect(controlPosts).toEqual([]);
+  await days.fill('30');
+  await expect(days).toHaveValue('30');
+  await page.getByRole('button', { name: 'Issue token' }).click();
+  await expect(page.getByText('tok-test-123')).toBeVisible();
+  expect(controlPosts[0].days).toBe(30);
 });
