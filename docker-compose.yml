@@ -15,8 +15,16 @@
 # reachable media anchor, not NAT'd container IPs). Set RTPENGINE_PUBLIC_IP
 # below to this host's routed/LAN IP before starting.
 
+# Container logs: at most 4 files of 50 MB per service (200 MB), so logs cannot fill the disk.
+x-log-cap: &log-cap
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "4"
+
 services:
   postgres:
+    logging: *log-cap
     image: docker.io/library/postgres:16-alpine
     container_name: parley-postgres
     environment:
@@ -38,6 +46,7 @@ services:
       retries: 10
 
   controller-backend:
+    logging: *log-cap
     build:
       context: .
       dockerfile: controller/backend/Containerfile
@@ -125,6 +134,7 @@ services:
   # caller with INTERNAL_API_TOKEN. Not published on any host port; only
   # controller-backend calls it, over the compose network.
   log-reader:
+    logging: *log-cap
     build:
       context: .
       dockerfile: log-reader/Containerfile
@@ -155,6 +165,7 @@ services:
     restart: unless-stopped
 
   controller-frontend:
+    logging: *log-cap
     build:
       context: .
       dockerfile: controller/frontend/Containerfile
@@ -192,6 +203,7 @@ services:
     restart: unless-stopped
 
   pbx-core:
+    logging: *log-cap
     build:
       context: ./pbx-core
       dockerfile: Containerfile
@@ -267,6 +279,7 @@ services:
     restart: unless-stopped
 
   rtpengine:
+    logging: *log-cap
     build:
       context: ./images/rtpengine
       dockerfile: Containerfile
@@ -289,6 +302,7 @@ services:
   # `podman exec -ti parley-freeswitch /usr/local/freeswitch/bin/fs_cli -x "sofia status"`
   # on first start.
   freeswitch:
+    logging: *log-cap
     build:
       context: ./images/freeswitch
       dockerfile: Containerfile
@@ -315,6 +329,7 @@ services:
   # to the shared instance on this host (CallNest's callnest-whisper) -never
   # start a second model server here.
   transcriber:
+    logging: *log-cap
     build:
       context: ./transcriber
       dockerfile: Containerfile
