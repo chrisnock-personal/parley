@@ -32,7 +32,7 @@ router.post('/sessions/:id/ptt', requireRole('admin', 'editor'), async (req, res
 
 // End a session
 router.post('/sessions/:id/end', requireRole('admin', 'editor'), async (req, res, next) => {
-  try { await endSession(req.user!.email, req.params.id, req.body?.reason); res.json({ ok: true }); }
+  try { res.json(await endSession(req.user!.email, req.params.id, req.body?.reason)); }
   catch (err) { next(err); }
 });
 
