@@ -6,6 +6,7 @@
 import { open as openSecret } from './secretBox';
 import { query } from '../db/pool';
 import config from '../config';
+import { capHealthLog, HEALTH_LOG_MAX_ROWS } from './retentionLimits';
 
 interface Endpoint { id: string; name: string; rest_url: string | null; api_token: string | null; }
 
@@ -68,6 +69,8 @@ async function pruneHealthLog(): Promise<void> {
       `DELETE FROM intercom_endpoint_health_log WHERE checked_at < now() - ($1 || ' days')::interval`,
       [config.healthLogRetentionDays]);
     if (result.rowCount) console.log(`[health] Pruned ${result.rowCount} log row(s) > ${config.healthLogRetentionDays}d`);
+    const capped = await capHealthLog(query);
+    if (capped) console.log(`[health] Removed ${capped} oldest log row(s) over ${HEALTH_LOG_MAX_ROWS} rows`);
   } catch (err) {
     console.error('[health] Failed to prune health log:', (err as Error).message);
   }

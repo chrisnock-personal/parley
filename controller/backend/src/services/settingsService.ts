@@ -31,7 +31,7 @@ export interface Settings {
 }
 
 const DEFAULTS: Settings = {
-  siprec_srs_uri: null, transcript_retention_days: 30,
+  siprec_srs_uri: null, transcript_retention_days: 365,
   archive_enabled: false, archive_transfer: { type: 'local', path: 'transcripts' },
   summaries_enabled: false, shift_starts: ['06:00', '14:00', '22:00'], shift_timezone: 'UTC', shift_names: {}, backup_recipient: null,
   archive_last_error: null,

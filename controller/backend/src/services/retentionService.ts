@@ -17,6 +17,7 @@ import { query } from '../db/pool';
 import { clearArchiveError, getSettings, recordArchiveError } from './settingsService';
 import { sendArchive } from './archiveTransfer';
 import { encryptFile } from './encryption';
+import { pruneEndedSessions, SESSION_KEEP_DAYS } from './retentionLimits';
 
 const TICK_MS = 5 * 60 * 1000;
 const DONT_KEEP_INTERVAL = '15 minutes';
@@ -87,6 +88,8 @@ export async function runRetention(): Promise<void> {
     if (!failed) await clearArchiveError().catch(() => undefined);
     const old = await query(`DELETE FROM intercom_shift_summaries WHERE shift_end < now() - ($1 || ' days')::interval`, [SUMMARY_KEEP_DAYS]);
     if (old.rowCount) console.log(`[retention] deleted ${old.rowCount} shift summar(ies) > ${SUMMARY_KEEP_DAYS}d`);
+    const sessions = await pruneEndedSessions(query);
+    if (sessions) console.log(`[retention] deleted ${sessions} ended session(s) > ${SESSION_KEEP_DAYS}d`);
   } catch (err) {
     console.error('[retention] failed:', (err as Error).message);
   }
