@@ -15,7 +15,10 @@ interface ShiftRow { time: string; name: string }
 
 export default function SettingsPanel({ onError }: { onError: (msg: string) => void }) {
   const [srsUri, setSrsUri] = useState('');
-  const [retentionDays, setRetentionDays] = useState(30);
+  // GH #103: number boxes keep what is typed and are checked on Save, so a box
+  // can be cleared and retyped without jumping to a default.
+  const [retentionText, setRetentionText] = useState('30');
+  const [portText, setPortText] = useState('22');
   const [archiveOn, setArchiveOn] = useState(false);
   const [transfer, setTransfer] = useState<ArchiveTransfer>({ type: 'local', path: 'transcripts' });
   const [summariesOn, setSummariesOn] = useState(false);
@@ -29,7 +32,8 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
   const apply = (s: Settings) => {
     setLastArchiveError(s.archive_last_error ?? null);
     setSrsUri(s.siprec_srs_uri ?? '');
-    setRetentionDays(s.transcript_retention_days);
+    setRetentionText(String(s.transcript_retention_days));
+    setPortText(String(s.archive_transfer.port ?? 22));
     setArchiveOn(s.archive_enabled);
     setTransfer(s.archive_transfer);
     setSummariesOn(s.summaries_enabled);
@@ -44,6 +48,15 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
   useEffect(() => { void load(); }, [load]);
 
   async function save() {
+    // GH #103: check the number boxes here, with a message, not on each keystroke.
+    const retentionDays = Number(retentionText);
+    if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
+      onError('Keep for must be a whole number of days, 1 to 3650.'); return;
+    }
+    const port = Number(portText);
+    if (transfer.type === 'scp' && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+      onError('The SCP port must be a number from 1 to 65535.'); return;
+    }
     // GH #102: a row with no time, or two rows with the same time, used to be
     // dropped on Save and reported as saved. Refuse both instead.
     const times = shifts.map((r) => r.time);
@@ -56,7 +69,7 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
         siprec_srs_uri: srsUri.trim() || null,
         transcript_retention_days: retentionDays,
         archive_enabled: archiveOn,
-        archive_transfer: transfer,
+        archive_transfer: { ...transfer, port: transfer.type === 'scp' ? port : transfer.port },
         summaries_enabled: summariesOn,
         shift_starts: rows.map((r) => r.time),
         shift_names: Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.time, r.name.trim()])),
@@ -93,8 +106,8 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
         <p className="c-help">A working aid for catching up. The recording server keeps the official record.</p>
         <label className="c-field">Keep for, unless a group says otherwise
           <span className="c-set-row">
-            <input className="c-mono-input" type="number" min={1} max={3650} value={retentionDays} style={{ width: 90 }}
-              onChange={(e) => setRetentionDays(parseInt(e.target.value) || 1)} />
+            <input className="c-mono-input" type="number" min={1} max={3650} value={retentionText} style={{ width: 90 }}
+              onChange={(e) => setRetentionText(e.target.value)} />
             <span className="c-set-unit">days</span>
           </span>
         </label>
@@ -124,7 +137,7 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
                 <div className="c-set-grid">
                   <label className="c-field">Host<input value={transfer.host ?? ''} onChange={(e) => setT({ host: e.target.value })} /></label>
                   <label className="c-field">User<input value={transfer.user ?? ''} onChange={(e) => setT({ user: e.target.value })} /></label>
-                  <label className="c-field">Port<input type="number" value={transfer.port ?? 22} onChange={(e) => setT({ port: parseInt(e.target.value) || 22 })} /></label>
+                  <label className="c-field">Port<input type="number" value={portText} onChange={(e) => setPortText(e.target.value)} /></label>
                   <label className="c-field">Folder<input className="c-mono-input" value={transfer.path} placeholder="/srv/parley-archive" onChange={(e) => setT({ path: e.target.value })} /></label>
                 </div>
                 <label className="c-field">SSH key (a path inside the controller container)
@@ -206,7 +219,7 @@ function ControlClientsCard({ onError }: { onError: (msg: string) => void }) {
   const [scopes, setScopes] = useState<string[]>([]);
   const [groups, setGroups] = useState<string[]>([]);
   const [presetText, setPresetText] = useState('');
-  const [days, setDays] = useState(90);
+  const [daysText, setDaysText] = useState('90');
   const [issued, setIssued] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -230,6 +243,9 @@ function ControlClientsCard({ onError }: { onError: (msg: string) => void }) {
     set(list.includes(value) ? list.filter((x) => x !== value) : [...list, value]);
 
   async function issue() {
+    // GH #103: the expiry box is checked here, not replaced with a default on each keystroke.
+    const days = Number(daysText);
+    if (!Number.isInteger(days) || days < 1 || days > 90) { onError('Expires in must be a whole number of days, 1 to 90.'); return; }
     setBusy(true); setIssued(null);
     try {
       const r = await api.issueControlClient({
@@ -307,8 +323,8 @@ function ControlClientsCard({ onError }: { onError: (msg: string) => void }) {
         </label>
       )}
       <label className="c-field">Expires in (days, max 90)
-        <input type="number" min={1} max={90} value={days} style={{ width: 90 }}
-          onChange={(e) => setDays(parseInt(e.target.value) || 90)} />
+        <input type="number" min={1} max={90} value={daysText} style={{ width: 90 }}
+          onChange={(e) => setDaysText(e.target.value)} />
       </label>
       <button type="button" className="c-btn primary" disabled={busy || !name.trim() || !userId || !scopes.length}
         onClick={() => void issue()}>{busy ? 'Issuing…' : 'Issue token'}</button>
