@@ -16,6 +16,7 @@ import { requireAuth, requireRole } from '../middleware/session';
 import { query, queryOne } from '../db/pool';
 import { getTableSizes } from '../services/tableSizes';
 import { getConfigWarnings } from '../services/configWarnings';
+import { logReaderStatusError, logReaderUnreachableError } from '../services/logReaderErrors';
 import config from '../config';
 
 const router = Router();
@@ -272,14 +273,14 @@ function fetchContainerLogs(service: string, lines: number): Promise<string> {
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
         if (res.statusCode && res.statusCode >= 400) {
-          reject(new Error(`log-reader HTTP ${res.statusCode}`));
+          reject(logReaderStatusError(res.statusCode, Buffer.concat(chunks).toString('utf8')));
           return;
         }
         resolve(stripMultiplexFraming(Buffer.concat(chunks)));
       });
     });
     req.on('timeout', () => req.destroy(new Error('log-reader timed out')));
-    req.on('error', (e) => reject(new Error(`log-reader unreachable: ${e.message}`)));
+    req.on('error', (e) => reject(logReaderUnreachableError(e.message)));
     req.end();
   });
 }

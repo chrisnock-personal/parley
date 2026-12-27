@@ -42,6 +42,15 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+// Says in plain words why the podman socket can't be used, so the Health
+// page can show the fix instead of a bare 502 (issue #106).
+function socketProblem(e) {
+  const fix = 'On the host, enable rootless podman\'s socket: systemctl --user enable --now podman.socket';
+  if (e.code === 'ENOENT') return `The podman socket is not there (${SOCKET}). ${fix}`;
+  if (e.code === 'ECONNREFUSED') return `The podman socket at ${SOCKET} is not answering. Check it with: systemctl --user status podman.socket. ${fix}`;
+  return `The podman socket at ${SOCKET} failed: ${e.message}`;
+}
+
 const handler = (req, res) => {
   if (!authorised(req)) return send(res, 401, { error: 'Unauthorised' });
   const url = new URL(req.url, 'http://x');
@@ -59,7 +68,10 @@ const handler = (req, res) => {
     r.pipe(res);
   });
   up.on('timeout', () => up.destroy(new Error('podman socket timed out')));
-  up.on('error', (e) => { if (!res.headersSent) send(res, 502, { error: e.message }); else res.destroy(); });
+  up.on('error', (e) => {
+    if (res.headersSent) return res.destroy();
+    send(res, 503, { error: socketProblem(e) });
+  });
   up.end();
 };
 const tls = tlsOptions();
