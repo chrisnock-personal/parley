@@ -442,7 +442,8 @@ On SELinux-enforcing hosts (Fedora/RHEL), `log-reader` runs with
 `security_opt: label:disable`: SELinux denies a confined container from
 connecting to the podman socket whatever the file permissions, and no stock
 boolean covers it. Every other container stays confined. Without the socket,
-the log viewer shows an error and everything else works.
+the log viewer shows an error and everything else works. The error says what
+is missing and gives the `systemctl` command above (#106).
 
 ### TLS
 `controller-frontend` creates a small **local CA** on first start, and that
