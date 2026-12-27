@@ -14,12 +14,12 @@ const BUTTONS = [
   { id: 'b1', directory_user_id: 'u1', button_type: 'group', target_extension: null, target_group_id: 'g1', target_group_name: 'Floor', target_group_dial_code: '101', label: null, sort_order: 0 },
 ];
 
-async function mockApi(page: Page, deleted: string[]) {
+async function mockApi(page: Page, deleted: string[], role = 'admin') {
   await page.route('**/api/v1/**', async (route: Route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
-    if (path.endsWith('/auth/me')) return json({ user: { id: 'a1', email: 'admin@example.net', role: 'admin', password_changed: true } });
+    if (path.endsWith('/auth/me')) return json({ user: { id: 'a1', email: 'sample@example.net', role, password_changed: true } });
     if (path.endsWith('/directory-users') && req.method() === 'GET') return json(USERS);
     if (/\/directory-users\/u1$/.test(path) && req.method() === 'DELETE') { deleted.push(path); return json({ ok: true }); }
     if (path.endsWith('/directory-users/u1/buttons')) return json(BUTTONS);
@@ -111,6 +111,17 @@ test.describe('desktop, 1100 px', () => {
 
 test.describe('phone, 390 px', () => {
   test.use({ viewport: { width: 390, height: 844 } });
+
+  test('a non-admin on a phone can still sign out from More', async ({ page }) => {
+    await signedIn(page);
+    await mockApi(page, [], 'viewer');
+    await page.goto('/');
+    const tabs = page.locator('nav.c-tabs');
+    await expect(tabs).toBeVisible();
+    await tabs.getByRole('button', { name: 'More' }).click();
+    const sheet = page.locator('#c-more-sheet');
+    await expect(sheet.getByRole('button', { name: /Sign out/ })).toBeVisible();
+  });
 
   test('bottom tab bar holds the main pages and More', async ({ page }) => {
     await signedIn(page);

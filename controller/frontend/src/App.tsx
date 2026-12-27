@@ -212,14 +212,12 @@ export default function App() {
             <Icon name={n.icon} /><span>{n.label}</span>
           </button>
         ))}
-        {systemNav.length > 0 && (
-          <button className={`c-tab${systemNav.some((n) => n.id === current) ? ' on' : ''}`} aria-expanded={moreOpen}
-            aria-controls="c-more-sheet" onClick={() => setMoreOpen((o) => !o)}>
-            <Icon name="more" /><span>More</span>
-          </button>
-        )}
+        <button className={`c-tab${systemNav.some((n) => n.id === current) ? ' on' : ''}`} aria-expanded={moreOpen}
+          aria-controls="c-more-sheet" onClick={() => setMoreOpen((o) => !o)}>
+          <Icon name="more" /><span>More</span>
+        </button>
       </nav>
-      {moreOpen && systemNav.length > 0 && (
+      {moreOpen && (
         <div className="c-more-sheet" id="c-more-sheet">
           {systemNav.map((n) => (
             <button key={n.id} className={`c-nav-item${current === n.id ? ' on' : ''}`} aria-current={current === n.id ? 'page' : undefined}
