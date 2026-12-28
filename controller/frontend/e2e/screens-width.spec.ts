@@ -24,6 +24,8 @@ async function mockApi(page: Page) {
     if (path.endsWith('/groups')) return json([GROUP]);
     if (path.endsWith('/directory/users') || path.endsWith('/users')) return json([USER]);
     if (path.endsWith('/system/health')) return json(HEALTH);
+    if (path.endsWith('/system/config-warnings')) return json({ warnings: [] });
+    if (path.includes('/system/logs/')) return json({ lines: [], errors: [], service: 'parley' });
     if (path.endsWith('/live')) return json({ registrations: [], calls: [], talking: [] });
     if (path.endsWith('/live/stream')) return route.fulfill({ status: 404, body: '' });
     return json([]);
@@ -78,7 +80,14 @@ for (const width of [360, 390, 1280]) {
           .map((el) => ({ el, r: el.getBoundingClientRect().right }))
           .filter((x) => x.r > window.innerWidth + 1)
           .sort((a, b) => b.r - a.r).slice(0, 3)
-          .map((x) => `${x.el.tagName.toLowerCase()}.${String(x.el.className).slice(0, 40)} right=${Math.round(x.r)}`)) : [];
+          .map((x) => {
+            const chain = []; let n: Element | null = x.el;
+            for (let i = 0; i < 4 && n; i++, n = n.parentElement) {
+              const b = n.getBoundingClientRect();
+              chain.push(`${n.tagName.toLowerCase()}.${String(n.className).slice(0, 30)}[${Math.round(b.left)}-${Math.round(b.right)}]`);
+            }
+            return `${x.el.tagName.toLowerCase()} right=${Math.round(x.r)} via ${chain.join(' < ')}`;
+          })) : [];
         expect(overflow, `${label} at ${width}px; widest: ${wide.join(' | ')}`).toBeLessThanOrEqual(0);
       }
       expect(errors).toEqual([]);
