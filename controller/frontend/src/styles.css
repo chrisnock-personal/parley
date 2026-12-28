@@ -75,6 +75,9 @@ button.link:hover { color: var(--text); }
 }
 .nav-tab:hover { color: var(--text); }
 .nav-tab.active { color: var(--amber); border-bottom-color: var(--amber); }
+/* A tab strip wider than the screen scrolls sideways inside its panel, so the page never gets wider. */
+.nav-tabs.scroll { overflow-x: auto; flex-wrap: nowrap; scrollbar-width: thin; }
+.nav-tabs.scroll .nav-tab { flex: none; white-space: nowrap; }
 
 main.layout {
   flex: 1;

@@ -25,6 +25,7 @@ async function mockApi(page: Page) {
     if (path.endsWith('/directory/users') || path.endsWith('/users')) return json([USER]);
     if (path.endsWith('/system/health')) return json(HEALTH);
     if (path.endsWith('/system/config-warnings')) return json({ warnings: [] });
+    if (path.endsWith('/system/audit')) return json({ rows: [], total: 0, limit: 50, offset: 0 });
     if (path.includes('/system/logs/')) return json({ lines: [], errors: [], service: 'parley' });
     if (path.endsWith('/live')) return json({ registrations: [], calls: [], talking: [] });
     if (path.endsWith('/live/stream')) return route.fulfill({ status: 404, body: '' });
