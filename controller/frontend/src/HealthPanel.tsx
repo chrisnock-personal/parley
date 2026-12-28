@@ -134,7 +134,7 @@ export default function HealthPanel({ onError }: { onError: (msg: string) => voi
           ))}
 
           <h2 style={{ marginTop: 20 }}>Container Logs</h2>
-          <div className="nav-tabs" style={{ padding: 0, background: 'none', border: 'none', marginBottom: 10 }}>
+          <div className="nav-tabs scroll" style={{ padding: 0, background: 'none', border: 'none', marginBottom: 10 }}>
             {SERVICES.map(s => (
               <button key={s} className={`nav-tab${service === s ? ' active' : ''}`} onClick={() => setService(s)}>{s}</button>
             ))}
