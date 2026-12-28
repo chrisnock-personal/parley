@@ -4,9 +4,18 @@
 // addresses always pass. Off by default, so existing setups do not change.
 
 /** Hosts that stay on this machine (the defaults for WHISPER_URL and OLLAMA_URL). */
+const IPV4_LOOPBACK = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
 export function isLocalHost(hostname: string): boolean {
-  return hostname === 'localhost' || hostname.startsWith('127.') || hostname === '[::1]'
+  const m = IPV4_LOOPBACK.exec(hostname);
+  const loopback = m !== null && m.slice(1).every((octet) => Number(octet) <= 255);
+  return loopback || hostname === 'localhost' || hostname === '[::1]'
     || hostname === 'host.containers.internal';
+}
+
+/** The address without its user info or path, so a password in the URL is never printed. */
+function shownAddress(parsed: URL): string {
+  return `${parsed.protocol}//${parsed.host}`;
 }
 
 export function requireEncryptedModelLinks(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -23,12 +32,12 @@ export function modelLinkProblem(name: string, url: string, env: NodeJS.ProcessE
   try {
     parsed = new URL(url);
   } catch {
-    return `${name} is not a valid address: ${url}`;
+    return `${name} is not a valid address`;
   }
   if (parsed.protocol === 'https:') return null;
   if (parsed.protocol === 'http:' && isLocalHost(parsed.hostname)) return null;
   if (parsed.protocol === 'http:') {
-    return `${name} is ${url}: plain HTTP to another machine. Use https:// for it, or set PARLEY_REQUIRE_ENCRYPTED_MODEL_LINKS=off.`;
+    return `${name} is ${shownAddress(parsed)}: plain HTTP to another machine. Use https:// for it, or set PARLEY_REQUIRE_ENCRYPTED_MODEL_LINKS=off.`;
   }
-  return `${name} uses ${parsed.protocol} which is not http or https: ${url}`;
+  return `${name} uses ${parsed.protocol} which is not http or https`;
 }
