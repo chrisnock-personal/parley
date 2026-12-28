@@ -514,7 +514,8 @@ button.c-btn.wide { width: 100%; }
 .c-field .c-help { font-weight: 400; }
 .c-tls-now { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border-radius: 8px; background: #16191d; border: 1px solid var(--line); font-size: 14px; }
 .c-tls-now code { font-size: 11px; word-break: break-all; }
-.c-tls-files { grid-template-columns: 1fr 1fr; }
+.c-tls-files { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+@media (max-width: 600px) { .c-set-grid.c-tls-files { grid-template-columns: minmax(0, 1fr); } }
 .c-tls-files input[type=file] { height: auto; padding: 8px; }
 
 /* ── #87: styled confirm, Remove buttons, Danger row ── */
