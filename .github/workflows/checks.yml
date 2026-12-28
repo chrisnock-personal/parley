@@ -56,8 +56,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: controller/frontend/package-lock.json
+          cache-dependency-path: |
+            controller/frontend/package-lock.json
+            intercom-client/package-lock.json
       - run: npm ci
+      - run: npm ci
+        working-directory: intercom-client
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Browser tests (sample data, mocked API)
