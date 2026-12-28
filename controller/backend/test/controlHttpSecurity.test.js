@@ -10,6 +10,8 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..', '..', '..');
 const conf = fs.readFileSync(path.join(root, 'controller/frontend/nginx.conf'), 'utf8');
 const entrypoint = fs.readFileSync(path.join(root, 'controller/frontend/entrypoint.sh'), 'utf8');
+// The nginx placeholders are filled in by render-nginx.sh, which entrypoint.sh sources and calls.
+const renderNginx = fs.readFileSync(path.join(root, 'controller/frontend/render-nginx.sh'), 'utf8');
 const compose = fs.readFileSync(path.join(root, 'docker-compose.yml'), 'utf8');
 const configSource = fs.readFileSync(path.join(root, 'controller/backend/src/config.ts'), 'utf8');
 
@@ -27,7 +29,8 @@ test('entrypoint turns the flag off by default and only on for true', () => {
   assert.ok(entrypoint.includes('CONTROL_HTTP_FLAG=0'));
   assert.ok(entrypoint.includes('if [ "${CONTROL_ALLOW_PLAIN_HTTP:-false}" = "true" ]; then'));
   assert.ok(entrypoint.includes('CONTROL_HTTP_FLAG=1'));
-  assert.ok(entrypoint.includes('s/__CONTROL_PLAIN_HTTP__/${CONTROL_HTTP_FLAG}/g'));
+  assert.ok(entrypoint.includes('render_nginx_conf /etc/nginx/default.conf.template'));
+  assert.ok(renderNginx.includes('s/__CONTROL_PLAIN_HTTP__/${CONTROL_HTTP_FLAG}/g'));
   assert.ok(entrypoint.includes('WARNING: plain HTTP enabled for /api/control/v1/'));
   assert.equal((compose.match(/CONTROL_ALLOW_PLAIN_HTTP: \$\{CONTROL_ALLOW_PLAIN_HTTP:-false\}/g) ?? []).length, 2,
     'both nginx and the backend receive the same opt-in flag');
