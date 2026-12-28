@@ -4,6 +4,7 @@ import http from 'http';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import { requireAppRequestHeader } from './middleware/appRequest';
+import { modelLinkProblem } from './modelLinks';
 
 import config from './config';
 import { pool } from './db/pool';
@@ -31,6 +32,8 @@ import { startRetention } from './services/retentionService';
 import { startSummaries } from './services/summaryService';
 
 async function main() {
+  const modelProblem = modelLinkProblem('OLLAMA_URL', process.env.OLLAMA_URL || 'http://host.containers.internal:11434');
+  if (modelProblem) throw new Error(modelProblem);
   console.log('[startup] Waiting for PostgreSQL...');
   for (let i = 0; i < 30; i++) {
     try { await pool.query('SELECT 1'); break; }

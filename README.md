@@ -598,6 +598,10 @@ the `parley-tls-custom` volume (the backend never sees the local CA's key);
 restart, and back to its own if they're removed or expire. The card shows
 the certificate actually being served.
 
+### Speech and summary model links
+
+The transcriber reaches whisper at `WHISPER_URL`, and controller-backend reaches Ollama at `OLLAMA_URL`. Both default to the same machine. Setting `PARLEY_REQUIRE_ENCRYPTED_MODEL_LINKS=on` makes each service refuse to start when one of these is a plain `http://` address to another machine. Loopback, `localhost` and `host.containers.internal` always pass, and `https://` addresses pass. The setting is off by default, so existing setups do not change. The check runs at startup only. It does not verify the server's certificate or any sign-in: a remote model server still needs its own token or allow list.
+
 ### Encrypted backups and archives
 Settings → *Encrypt backups and archives* takes an [age](https://age-encryption.org)
 public key. With one set, database backups (downloaded as `.sql.age`),
