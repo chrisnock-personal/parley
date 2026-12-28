@@ -7,7 +7,7 @@ import { registerGroupIntercom } from './groups';
 import { registerDirectIntercom } from './intercom';
 import { startAdminServer } from './admin';
 import { startMuteSync } from './mutes';
-import { requireDigestAuth } from './digestAuth';
+import { requireDigestAuth, wsProxyAddresses } from './digestAuth';
 import { hasSecureMedia, isTlsTransport } from './sdpInspect';
 import { startDirectoryListener } from './db';
 
@@ -19,6 +19,11 @@ const srf = new Srf();
 srf.connect(config.drachtio);
 startAdminServer(config.admin.port);
 startMuteSync();
+// #72: without SIP_WS_PROXY_ADDRESSES, direct WebSocket clients on :8188 get no
+// per-source lockout (browsers behind nginx cannot be told apart from them).
+if (wsProxyAddresses().length === 0) {
+  console.warn('SIP_WS_PROXY_ADDRESSES is not set: direct WebSocket clients on :8188 are not counted per source (#72). Set it to the address nginx connects from.');
+}
 
 // Populates req.registration on REGISTER requests -drachtio-srf's own type
 // definitions declare that shape (SrfRequest.registration) but drachtio-srf
