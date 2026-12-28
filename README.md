@@ -631,6 +631,7 @@ the browser, so they need no backend, database or phone system. One command,
 from the repo root:
 
 ```sh
+(cd intercom-client && npm ci)
 cd controller/frontend && npm ci && npx playwright install --with-deps chromium && npm run test:e2e
 ```
 
