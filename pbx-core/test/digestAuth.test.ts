@@ -10,6 +10,7 @@ import {
   __setHa1LookupForTests,
   __digestStateForTests,
   __resetDigestStateForTests,
+  wsProxyAddresses,
 } from '../src/digestAuth';
 
 const md5 = (s: string): string => crypto.createHash('md5').update(s).digest('hex');
@@ -164,6 +165,15 @@ test('with the proxy address set, a direct WebSocket client hits the source lock
   }
   const counted = __digestStateForTests().strikes;
   assert.equal(counted, 21, 'twenty extensions and the direct source, not the proxy');
+});
+
+test('SIP_WS_PROXY_ADDRESSES parses a comma list and is empty when unset (#72)', (t) => {
+  const saved = process.env.SIP_WS_PROXY_ADDRESSES;
+  t.after(() => { if (saved === undefined) delete process.env.SIP_WS_PROXY_ADDRESSES; else process.env.SIP_WS_PROXY_ADDRESSES = saved; });
+  delete process.env.SIP_WS_PROXY_ADDRESSES;
+  assert.deepEqual(wsProxyAddresses(), []);
+  process.env.SIP_WS_PROXY_ADDRESSES = ' 10.0.0.2 , 10.0.0.3,';
+  assert.deepEqual(wsProxyAddresses(), ['10.0.0.2', '10.0.0.3']);
 });
 
 test('the per-extension limit still applies to WebSocket clients behind the proxy', async () => {

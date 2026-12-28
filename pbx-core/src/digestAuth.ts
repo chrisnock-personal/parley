@@ -106,9 +106,14 @@ function sourceKey(source: string): string { return `src:${source}`; }
 //
 // A LAN client can also reach :8188 directly (#72). With SIP_WS_PROXY_ADDRESSES
 // set to the address(es) nginx connects from, only those are exempt.
+/** Addresses of nginx's /ws proxy, from SIP_WS_PROXY_ADDRESSES (comma separated). */
+export function wsProxyAddresses(): string[] {
+  return (process.env.SIP_WS_PROXY_ADDRESSES ?? '').split(',').map((a) => a.trim()).filter(Boolean);
+}
+
 function countsAsSource(protocol: string, source: string): boolean {
   if (protocol !== 'ws' && protocol !== 'wss') return true;
-  const proxies = (process.env.SIP_WS_PROXY_ADDRESSES ?? '').split(',').map((a) => a.trim()).filter(Boolean);
+  const proxies = wsProxyAddresses();
   return proxies.length > 0 && !proxies.includes(source);
 }
 
