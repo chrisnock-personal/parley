@@ -34,6 +34,8 @@ export default defineConfig({
         PORT: String(API_PORT),
         MIGRATIONS_DIR: '../../migrations',
         SEED_DEMO: 'true',
+        // No phone system in this run: a closed local port, so it fails at once.
+        PBX_BASE_URL: 'http://127.0.0.1:9',
         ADMIN_PASSWORD: process.env.E2E_ADMIN_PASSWORD,
         JWT_SECRET: randomBytes(32).toString('hex'),
         INTERNAL_API_TOKEN: randomBytes(32).toString('hex'),

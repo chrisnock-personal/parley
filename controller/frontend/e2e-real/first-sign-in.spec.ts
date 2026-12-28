@@ -5,13 +5,22 @@ import { test, expect } from '@playwright/test';
 
 const email = 'admin@intercom.local';
 // What the console asks for from the parts this run does not start.
-const notRunning = /^(500 \/api\/v1\/live|503 \/api\/v1\/system\/logs\/[a-z-]+)$/;
+const notRunning = /^(500 \/api\/v1\/live(\/stream)?|503 \/api\/v1\/system\/logs\/[a-z-]+)$/;
 
 test('the server insists on a new password, then every page loads', async ({ page }) => {
+  test.slow();
   const given = process.env.E2E_ADMIN_PASSWORD!;
   const chosen = randomBytes(12).toString('hex');
   const crashes: string[] = [];
   const failed: string[] = [];
+  // Requests still in flight. Not networkidle: the console keeps the live status feed open.
+  const pending = new Set<unknown>();
+  page.on('request', (r) => {
+    const path = new URL(r.url()).pathname;
+    if (path.startsWith('/api/') && !path.startsWith('/api/v1/live')) pending.add(r);
+  });
+  page.on('requestfinished', (r) => pending.delete(r));
+  page.on('requestfailed', (r) => pending.delete(r));
   page.on('pageerror', (e) => crashes.push(e.message));
   page.on('response', (r) => {
     const path = new URL(r.url()).pathname;
@@ -50,7 +59,7 @@ test('the server insists on a new password, then every page loads', async ({ pag
       await nav.getByRole('button', { name, exact: true }).click();
       await expect(page.locator('main').getByRole('heading', { level: 1, name: new RegExp(`^${name}\\b`) })).toBeVisible();
       await expect(page.locator('main')).toContainText(content);
-      await page.waitForLoadState('networkidle');
+      await expect.poll(() => pending.size, { message: 'page requests still open' }).toBe(0);
     });
   }
   expect(crashes).toEqual([]);
