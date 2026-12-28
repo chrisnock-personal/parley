@@ -19,6 +19,23 @@ async function mockApi(page: Page) {
   });
 }
 
+// On phones, Settings, Health and Audit sit behind the More sheet.
+const SYSTEM_PAGES = new Set(['Settings', 'Health', 'Audit']);
+
+async function openPage(page: Page, label: string, width: number) {
+  if (width > 720) {
+    await page.getByRole('button', { name: label, exact: true }).click();
+    return;
+  }
+  const tabs = page.locator('nav.c-tabs');
+  if (SYSTEM_PAGES.has(label)) {
+    await tabs.getByRole('button', { name: 'More', exact: true }).click();
+    await page.locator('#c-more-sheet').getByRole('button', { name: label, exact: true }).click();
+  } else {
+    await tabs.getByRole('button', { name: label, exact: true }).click();
+  }
+}
+
 const PAGES: { label: string; heading?: RegExp }[] = [
   { label: 'Groups', heading: /^Groups\b/ },
   { label: 'People', heading: /^People\b/ },
@@ -38,12 +55,10 @@ for (const width of [360, 390, 1280]) {
       await mockApi(page);
       await page.goto('/');
       for (const { label, heading } of PAGES) {
-        if (width > 720) {
-          await page.getByRole('button', { name: label, exact: true }).click();
-        } else {
-          await page.locator('nav.c-tabs').getByRole('button', { name: label, exact: true }).click();
-        }
-        await expect(page.locator('main')).toBeVisible();
+        await openPage(page, label, width);
+        const shown = await page.locator('main').waitFor({ state: 'visible', timeout: 5000 }).then(() => true, () => false);
+        const body = shown ? '' : (await page.innerText('body').catch(() => '')).slice(0, 200);
+        expect(shown, `${label} at ${width}px: no main. page errors=${JSON.stringify(errors)} body=${JSON.stringify(body)}`).toBe(true);
         if (heading) {
           await expect(page.locator('main').getByRole('heading', { level: 1, name: heading })).toBeVisible();
         }
