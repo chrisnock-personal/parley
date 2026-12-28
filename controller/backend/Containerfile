@@ -2,8 +2,8 @@
 # both controller/backend/ and the top-level migrations/ directory.
 FROM docker.io/library/node:22-bookworm-slim AS build
 WORKDIR /app
-COPY controller/backend/package.json controller/backend/tsconfig.json ./
-RUN npm install
+COPY controller/backend/package.json controller/backend/package-lock.json controller/backend/tsconfig.json ./
+RUN npm ci
 COPY controller/backend/src ./src
 RUN npm run build
 

@@ -1566,7 +1566,8 @@ export default function App() {
       // matching real ring-down turret behaviour: instant pickup, no manual
       // step. Only show the manual banner for the rare inbound call without
       // these headers.
-      const inviteRequest = rtcSession._request;
+      // The INVITE comes on the public newRTCSession event (data.request), not on the session.
+      const inviteRequest = data.request;
       const callInfo = inviteRequest?.getHeader ? inviteRequest.getHeader('Call-Info') : null;
       const alertInfo = inviteRequest?.getHeader ? inviteRequest.getHeader('Alert-Info') : null;
       const autoAnswer = /answer-after\s*=\s*0/i.test(callInfo || '') || /auto-?answer/i.test(alertInfo || '');
