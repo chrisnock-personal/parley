@@ -117,6 +117,8 @@ services:
       # Shift summaries (#29): the shared Ollama on the host.
       OLLAMA_URL:       ${OLLAMA_URL:-http://host.containers.internal:11434}
       OLLAMA_MODEL:     ${OLLAMA_MODEL:-qwen2.5:7b}
+      # #35, opt-in: refuse to start on a plain http:// model address to another machine.
+      PARLEY_REQUIRE_ENCRYPTED_MODEL_LINKS: ${PARLEY_REQUIRE_ENCRYPTED_MODEL_LINKS:-off}
       # Internal HTTPS (#35, opt-in): the CA file inside the internal-tls mount
       # below, so Node trusts the internal certificate. Empty = system store only.
       NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
@@ -377,6 +379,7 @@ services:
       RTPENGINE_PORT: "22222"
       MEDIA_IP:       ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
       WHISPER_URL:    ${WHISPER_URL:-http://127.0.0.1:8090}
+      PARLEY_REQUIRE_ENCRYPTED_MODEL_LINKS: ${PARLEY_REQUIRE_ENCRYPTED_MODEL_LINKS:-off}
       TALKING_PORT:   "9081"   # GET /talking -who's speaking now, for controller-backend
       # Set to keep every segment sent to whisper (WAV + verdict) under that
       # path inside the container, for tracing odd transcript lines.

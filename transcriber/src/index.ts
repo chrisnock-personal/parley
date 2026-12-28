@@ -20,6 +20,15 @@ import { hasBearer, internalTlsOptions } from './internalAuth';
 import { MemberTap, Utterance } from './tap';
 import { transcribe } from './whisper';
 import { displayName, insertLine, transcribedGroups } from './db';
+import { modelLinkProblem } from './modelLinks';
+
+// Refuse to start on a plain http:// whisper address to another machine, when
+// PARLEY_REQUIRE_ENCRYPTED_MODEL_LINKS is on (#35). Off by default.
+const whisperProblem = modelLinkProblem('WHISPER_URL', config.whisperUrl);
+if (whisperProblem) {
+  console.error(`[startup] ${whisperProblem}`);
+  process.exit(1);
+}
 
 interface LiveCall { callId: string; kind: 'direct' | 'group'; from: string; to: string; callerTag: string; startedAt: number }
 
