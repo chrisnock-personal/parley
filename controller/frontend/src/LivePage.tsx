@@ -71,6 +71,7 @@ export default function LivePage({ users, groups, registrations, calls, talking,
   const groupCalls = calls.filter((c) => c.kind === 'group');
   const directCalls = calls.filter((c) => c.kind === 'direct');
   const inUse = groups.map((g) => ({ g, members: groupCalls.filter((c) => c.to === g.dial_code) })).filter((x) => x.members.length);
+  const quiet = !inUse.length && !directCalls.length;
   const recorded = calls.filter((c) => c.recording).length;
   const talkingIn = (code: string) => talking.filter((t) => t.group === code).map((t) => t.extension);
   const nameOf = (ext: string) => users.find((u) => u.extension === ext)?.name ?? ext;
@@ -99,7 +100,17 @@ export default function LivePage({ users, groups, registrations, calls, talking,
 
       <div className="c-live-grid">
         <div className="c-col">
-          <section className="c-card">
+          {quiet && (
+            <section className="c-card">
+              <h2 className="c-h2">Calls in progress</h2>
+              <div className="c-quiet">
+                <div>Groups in use: no group calls right now.</div>
+                <div>Direct calls: none right now.</div>
+              </div>
+            </section>
+          )}
+
+          {!quiet && <section className="c-card">
             <h2 className="c-h2">Groups in use</h2>
             {inUse.map(({ g, members }) => {
               const talkers = talkingIn(g.dial_code);
@@ -148,7 +159,7 @@ export default function LivePage({ users, groups, registrations, calls, talking,
               );
             })}
             {!inUse.length && <div className="c-empty">No group calls right now.</div>}
-          </section>
+          </section>}
 
           <section className="c-card c-bulk-card">
             <h2 className="c-h2">Mute others</h2>
@@ -195,7 +206,7 @@ export default function LivePage({ users, groups, registrations, calls, talking,
             {!groups.length && <div className="c-empty">No groups yet.</div>}
           </section>
 
-          <section className="c-card">
+          {!quiet && <section className="c-card">
             <h2 className="c-h2">Direct calls</h2>
             {directCalls.map((c) => (
               <div key={c.callId} className="c-live-row">
@@ -206,7 +217,7 @@ export default function LivePage({ users, groups, registrations, calls, talking,
               </div>
             ))}
             {!directCalls.length && <div className="c-empty">No direct calls right now.</div>}
-          </section>
+          </section>}
         </div>
 
         <section className="c-card c-col">
@@ -214,9 +225,12 @@ export default function LivePage({ users, groups, registrations, calls, talking,
           <div className="c-people-grid">
             {people.map((u) => (
               <button key={u.id} className={`c-person${online.has(u.extension) ? '' : ' off'}`} onClick={() => onOpenPerson(u.id)} title={`Open ${u.name} in People`}>
-                <span className={`c-dot${online.has(u.extension) ? ' on' : ''}`} aria-hidden="true" />
-                <span className="c-grow">{u.name}</span>
-                <span className="c-mono">{u.extension}</span>
+                <span className="c-person-name">{u.name}</span>
+                <span className="c-presence">
+                  <span className={`c-dot${online.has(u.extension) ? ' on' : ''}`} aria-hidden="true" />
+                  <span className={`c-presence-word${online.has(u.extension) ? ' on' : ''}`}>{online.has(u.extension) ? 'Online' : 'Offline'}</span>
+                </span>
+                <span className="c-mono">ext {u.extension}</span>
               </button>
             ))}
           </div>
