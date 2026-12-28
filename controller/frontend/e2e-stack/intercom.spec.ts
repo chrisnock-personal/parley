@@ -62,6 +62,11 @@ async function signIn(browser: Browser, extension: string, name: string) {
       console.log(`${new Date().toISOString().slice(11, 23)} ${name} ${arrow} ${String(f.payload).split('\r\n')[0]}`);
     ws.on('framesent', line('sends'));
     ws.on('framereceived', line('gets'));
+    ws.on('framereceived', (f) => {
+      const text = String(f.payload);
+      if (!text.startsWith('INVITE ')) return;
+      console.log(text.split('\r\n').filter((l) => /^(Alert-Info|Call-Info|m=|a=setup|a=group|a=ice|a=candidate|a=rtcp-mux|a=mid)/i.test(l)).join('\n'));
+    });
   });
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ contentType: 'text/css', body: '' }));
   await page.goto('/intercom-client/');
@@ -117,7 +122,17 @@ test.beforeEach(async ({ browser }) => {
   camera = await signIn(browser, '2005', 'Camera 1');
 });
 
-test.afterEach(async () => {
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) {
+    for (const [name, page] of [['Director', director], ['Camera 1', camera]] as const) {
+      const state = await page.evaluate(() => ({
+        text: document.body.innerText,
+        calls: (window as unknown as { samplePcs: RTCPeerConnection[] }).samplePcs.map((p) =>
+          `${p.signalingState} gathering=${p.iceGatheringState} connection=${p.connectionState}`),
+      }));
+      console.log(`--- ${name} at failure ---\n${state.calls.join('\n')}\n${state.text}`);
+    }
+  }
   await director?.context().close();
   await camera?.context().close();
   expect(crashes).toEqual([]);
