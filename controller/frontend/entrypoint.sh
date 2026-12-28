@@ -94,9 +94,10 @@ fi
 cp "$CA_CERT" /usr/share/nginx/ca.crt
 
 # nginx.conf's /ws proxy target -pbx-core runs network_mode: host, so it's
-# reached at the host's LAN IP (see the comment at the top of nginx.conf).
-# Substituted on every start (from the image's pristine copy), so a changed
-# PBX_HOST takes effect on a plain restart.
+# reached at the host's address (see the comment at the top of nginx.conf).
+# compose sets PBX_HOST from PBX_UPSTREAM_HOST, which defaults to
+# RTPENGINE_PUBLIC_IP. Substituted on every start (from the image's pristine
+# copy), so a changed PBX_HOST takes effect on a plain restart.
 : "${PBX_HOST:?PBX_HOST must be set -the host's routed/LAN IP, same as RTPENGINE_PUBLIC_IP}"
 # HTTPS_PORT is the HOST-side TLS port, for the plain-HTTP server's
 # non-localhost redirect of /intercom-client/ (see nginx.conf).
@@ -117,10 +118,11 @@ RESOLVER=$(awk '/^nameserver/ { print $2; exit }' /etc/resolv.conf)
 case "$RESOLVER" in *:*) RESOLVER="[$RESOLVER]" ;; "") RESOLVER=127.0.0.11 ;; esac
 BACKEND_HOST=controller-backend
 grep -q '^search.*dns\.podman' /etc/resolv.conf && BACKEND_HOST=controller-backend.dns.podman
-sed -e "s/__PBX_HOST__/${PBX_HOST}/g" -e "s/__HTTPS_PORT__/${HTTPS_PORT}/g" \
-  -e "s/__RESOLVER__/${RESOLVER}/g" -e "s/__BACKEND_HOST__/${BACKEND_HOST}/g" \
-  -e "s/__CONTROL_PLAIN_HTTP__/${CONTROL_HTTP_FLAG}/g" \
-  /etc/nginx/default.conf.template > /etc/nginx/conf.d/default.conf
+# render-nginx.sh (copied next to this script in the image) substitutes the
+# placeholders and refuses a PBX_HOST that is not a host name or IPv4 address.
+# shellcheck source=render-nginx.sh
+. /render-nginx.sh
+render_nginx_conf /etc/nginx/default.conf.template /etc/nginx/conf.d/default.conf
 
 # Which certificate nginx serves (#32): an admin's own, uploaded in
 # Settings -> HTTPS certificate (the parley-tls-custom volume, read-only

@@ -102,9 +102,9 @@ services:
       # that resolves to 169.254.1.2, which doesn't reach host-network
       # services (timed out on 9080, confirmed 2026-10-17).
       # Set PBX_BASE_URL to https:// in .env once the internal TLS is on (#35).
-      PBX_BASE_URL:     "${PBX_BASE_URL:-http://${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}:9080}"
+      PBX_BASE_URL:     "${PBX_BASE_URL:-http://${PBX_UPSTREAM_HOST:-${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}}:9080}"
       # The transcriber's who's-talking endpoint (host network, like pbx-core).
-      TRANSCRIBER_URL:  "${TRANSCRIBER_URL:-http://${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}:9081}"
+      TRANSCRIBER_URL:  "${TRANSCRIBER_URL:-http://${PBX_UPSTREAM_HOST:-${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}}:9081}"
       # The Health page's container logs, from log-reader (#37). Set
       # LOG_READER_URL=https://log-reader:9300 in .env once log-reader has TLS
       # (#35); the CA then goes through NODE_EXTRA_CA_CERTS (see README).
@@ -190,7 +190,8 @@ services:
       CERT_SAN_IP: ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
       # nginx.conf's /ws proxy target (pbx-core, host networking) -see
       # entrypoint.sh.
-      PBX_HOST: ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
+      # Defaults to RTPENGINE_PUBLIC_IP. Set PBX_UPSTREAM_HOST in .env to override.
+      PBX_HOST: ${PBX_UPSTREAM_HOST:-${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}}
       # Host-side HTTPS port (must match the "<this>:443" mapping below) -for
       # nginx's redirect of non-localhost /intercom-client/ visits to HTTPS.
       HTTPS_PORT: "8445"

@@ -64,6 +64,8 @@ jobs:
         working-directory: intercom-client
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
+      - name: nginx config render test (no nginx needed)
+        run: sh test/render-nginx.test.sh
       - name: Browser tests (sample data, mocked API)
         run: npm run test:e2e
 
