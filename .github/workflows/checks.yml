@@ -66,3 +66,42 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Browser tests (sample data, mocked API)
         run: npm run test:e2e
+
+  console-real-server:
+    runs-on: ubuntu-latest
+    env:
+      PGHOST: 127.0.0.1
+      PGDATABASE: intercom
+      PGUSER: intercom_user
+      PGPASSWORD: throwaway-ci-database
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: intercom
+          POSTGRES_USER: intercom_user
+          POSTGRES_PASSWORD: throwaway-ci-database
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U intercom_user -d intercom"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            controller/backend/package-lock.json
+            controller/frontend/package-lock.json
+      - run: npm ci && npm run build
+        working-directory: controller/backend
+      - run: npm ci
+        working-directory: controller/frontend
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: controller/frontend
+      - name: Browser test (real server and database, demo data)
+        run: npm run test:e2e:real
+        working-directory: controller/frontend

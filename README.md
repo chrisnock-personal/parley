@@ -637,6 +637,17 @@ cd controller/frontend && npm ci && npx playwright install --with-deps chromium 
 
 They run in CI as the `console-browser` job in `.github/workflows/checks.yml`.
 
+One more test runs against the real controller and database (first sign-in,
+forced password change, then every page). It needs an empty, throwaway
+PostgreSQL 16 database, given by the usual `PG*` variables:
+
+```sh
+(cd controller/backend && npm ci && npm run build)
+(cd controller/frontend && npm run test:e2e:real)
+```
+
+CI runs it as the `console-real-server` job.
+
 ## Repo layout
 ```
 docker-compose.yml          -full stack (this is what you run)
