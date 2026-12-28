@@ -4,6 +4,7 @@
 // time-series row to intercom_endpoint_health_log (pruned by retention).
 // Direct adaptation of Walk the Nxt Floor's sipHealthService.
 import { open as openSecret } from './secretBox';
+import { warnPlainHttpToken } from './endpointTokenWarning';
 import { query } from '../db/pool';
 import config from '../config';
 import { capHealthLog, HEALTH_LOG_MAX_ROWS } from './retentionLimits';
@@ -21,6 +22,7 @@ async function checkEndpoint(ep: Endpoint): Promise<void> {
     const headers: Record<string, string> = {};
     const token = openSecret(ep.api_token);
     if (token) headers['Authorization'] = `Bearer ${token}`;
+    warnPlainHttpToken(ep.id, ep.name, ep.rest_url, !!token);
     const resp = await fetch(`${ep.rest_url}/api/status`, { signal: controller.signal, headers });
     const latencyMs = Date.now() - start;
     if (resp.ok) {
