@@ -63,7 +63,12 @@ for (const width of [360, 390, 1280]) {
           await expect(page.locator('main').getByRole('heading', { level: 1, name: heading })).toBeVisible();
         }
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-        expect(overflow, `${label} at ${width}px`).toBeLessThanOrEqual(0);
+        const wide = overflow > 0 ? await page.evaluate(() => Array.from(document.querySelectorAll('body *'))
+          .map((el) => ({ el, r: el.getBoundingClientRect().right }))
+          .filter((x) => x.r > window.innerWidth + 1)
+          .sort((a, b) => b.r - a.r).slice(0, 3)
+          .map((x) => `${x.el.tagName.toLowerCase()}.${String(x.el.className).slice(0, 40)} right=${Math.round(x.r)}`)) : [];
+        expect(overflow, `${label} at ${width}px; widest: ${wide.join(' | ')}`).toBeLessThanOrEqual(0);
       }
       expect(errors).toEqual([]);
     });
