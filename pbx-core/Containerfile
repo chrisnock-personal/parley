@@ -3,8 +3,8 @@
 # src/ (your code). A tiny supervisor script starts drachtio, then the app.
 FROM docker.io/library/node:22-bookworm-slim AS build
 WORKDIR /app
-COPY package.json tsconfig.json ./
-RUN npm install
+COPY package.json package-lock.json tsconfig.json ./
+RUN npm ci
 COPY src ./src
 RUN npm run build
 

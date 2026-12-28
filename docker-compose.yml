@@ -15,8 +15,16 @@
 # reachable media anchor, not NAT'd container IPs). Set RTPENGINE_PUBLIC_IP
 # below to this host's routed/LAN IP before starting.
 
+# Container logs: at most 4 files of 50 MB per service (200 MB), so logs cannot fill the disk.
+x-log-cap: &log-cap
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "4"
+
 services:
   postgres:
+    logging: *log-cap
     image: docker.io/library/postgres:16-alpine
     container_name: parley-postgres
     environment:
@@ -38,6 +46,7 @@ services:
       retries: 10
 
   controller-backend:
+    logging: *log-cap
     build:
       context: .
       dockerfile: controller/backend/Containerfile
@@ -58,6 +67,8 @@ services:
       JWT_TTL:          "8h"
       ADMIN_EMAIL:      ${ADMIN_EMAIL:-admin@intercom.local}
       ADMIN_PASSWORD:   ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      # Set to true in .env for one start to set the admin password back to ADMIN_PASSWORD (#117). Off by default.
+      ADMIN_PASSWORD_RESET: ${ADMIN_PASSWORD_RESET:-false}
       CORS_ORIGIN:      ${CORS_ORIGIN:-}   # empty = same-origin only (see config.ts)
       # Control API HTTPS enforcement (issue #8 review): default false. Set
       # CONTROL_ALLOW_PLAIN_HTTP=true ONLY on a trusted LAN, together with the
@@ -90,9 +101,10 @@ services:
       # at its LAN IP. Not host.containers.internal: under podman 5.x + pasta
       # that resolves to 169.254.1.2, which doesn't reach host-network
       # services (timed out on 9080, confirmed 2026-10-17).
-      PBX_BASE_URL:     "http://${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}:9080"
+      # Set PBX_BASE_URL to https:// in .env once the internal TLS is on (#35).
+      PBX_BASE_URL:     "${PBX_BASE_URL:-http://${PBX_UPSTREAM_HOST:-${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}}:9080}"
       # The transcriber's who's-talking endpoint (host network, like pbx-core).
-      TRANSCRIBER_URL:  "http://${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}:9081"
+      TRANSCRIBER_URL:  "${TRANSCRIBER_URL:-http://${PBX_UPSTREAM_HOST:-${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}}:9081}"
       # The Health page's container logs, from log-reader (#37). Set
       # LOG_READER_URL=https://log-reader:9300 in .env once log-reader has TLS
       # (#35); the CA then goes through NODE_EXTRA_CA_CERTS (see README).
@@ -105,12 +117,18 @@ services:
       # Shift summaries (#29): the shared Ollama on the host.
       OLLAMA_URL:       ${OLLAMA_URL:-http://host.containers.internal:11434}
       OLLAMA_MODEL:     ${OLLAMA_MODEL:-qwen2.5:7b}
+      # Internal HTTPS (#35, opt-in): the CA file inside the internal-tls mount
+      # below, so Node trusts the internal certificate. Empty = system store only.
+      NODE_EXTRA_CA_CERTS: ${NODE_EXTRA_CA_CERTS:-}
     volumes:
       # :U so the container's user (uid 1000) owns a new volume.
       - parley-archives:/var/lib/parley/archive:U
       # Where an uploaded HTTPS certificate is written for nginx (#32). Not
       # the local CA's volume: the backend never sees ca.key.
       - parley-tls-custom:/var/lib/parley/tls-custom:U
+      # Internal TLS certificate folder (scripts/generate-internal-tls-cert.sh),
+      # read-only. Nothing reads it until the variables in .env are set.
+      - ${INTERNAL_TLS_DIR:-./certs/internal}:/etc/parley/internal-tls:ro
       # For a private Postgres CA, set PGSSL_CA_HOST in .env, PGSSL_CA to the
       # in-container path below, and uncomment this line (issue #35 L1):
       # - ${PGSSL_CA_HOST}:/etc/ssl/certs/postgres-ca.pem:ro
@@ -125,6 +143,7 @@ services:
   # caller with INTERNAL_API_TOKEN. Not published on any host port; only
   # controller-backend calls it, over the compose network.
   log-reader:
+    logging: *log-cap
     build:
       context: .
       dockerfile: log-reader/Containerfile
@@ -154,12 +173,14 @@ services:
       # the socket's path when the socket was missing at start, and that
       # blocked log-reader after the socket was enabled (#107).
       - /run/user/1000/podman:/run/podman:Z
-      # For TLS, mount the certificate and key read-only, e.g.:
-      # - ${LOG_READER_TLS_CERT_HOST}:/etc/parley/log-reader/cert.pem:ro
-      # - ${LOG_READER_TLS_KEY_HOST}:/etc/parley/log-reader/key.pem:ro
+      # Internal TLS certificate folder, read-only. Used only when
+      # LOG_READER_TLS_CERT and LOG_READER_TLS_KEY are set in .env, e.g. to
+      # /etc/parley/internal-tls/cert.pem and key.pem.
+      - ${INTERNAL_TLS_DIR:-./certs/internal}:/etc/parley/internal-tls:ro
     restart: unless-stopped
 
   controller-frontend:
+    logging: *log-cap
     build:
       context: .
       dockerfile: controller/frontend/Containerfile
@@ -174,7 +195,8 @@ services:
       CERT_SAN_IP: ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
       # nginx.conf's /ws proxy target (pbx-core, host networking) -see
       # entrypoint.sh.
-      PBX_HOST: ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
+      # Defaults to RTPENGINE_PUBLIC_IP. Set PBX_UPSTREAM_HOST in .env to override.
+      PBX_HOST: ${PBX_UPSTREAM_HOST:-${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}}
       # Host-side HTTPS port (must match the "<this>:443" mapping below) -for
       # nginx's redirect of non-localhost /intercom-client/ visits to HTTPS.
       HTTPS_PORT: "8445"
@@ -197,6 +219,7 @@ services:
     restart: unless-stopped
 
   pbx-core:
+    logging: *log-cap
     build:
       context: ./pbx-core
       dockerfile: Containerfile
@@ -212,6 +235,13 @@ services:
       # backend cannot reach loopback on this host); narrow it in .env where
       # the caller shares the network namespace.
       INTERNAL_API_HOST: ${INTERNAL_API_HOST:-0.0.0.0}
+      # Internal HTTPS for /status and the poke call (#35, opt-in). Both
+      # paths are INSIDE the container; empty = plain HTTP, as before.
+      INTERNAL_API_TLS_CERT: ${INTERNAL_API_TLS_CERT:-}
+      INTERNAL_API_TLS_KEY:  ${INTERNAL_API_TLS_KEY:-}
+      NODE_EXTRA_CA_CERTS:   ${NODE_EXTRA_CA_CERTS:-}
+      # The transcriber's /poke endpoint; set https:// in .env with the TLS pair.
+      TRANSCRIBER_POKE_URL:  "${TRANSCRIBER_POKE_URL:-http://127.0.0.1:9081/poke}"
       # rtpengine's control address; see images/rtpengine/entrypoint.sh
       # (set RTPENGINE_NG_HOST=10.255.255.254 under WSL2 mirrored networking).
       RTPENGINE_HOST:  ${RTPENGINE_NG_HOST:-127.0.0.1}
@@ -265,6 +295,8 @@ services:
       # The default directory is harmless when TLS is off; the entrypoint does
       # not touch it unless SIP_TLS=on. Keep key.pem mode 0600 on the host.
       - ${SIP_TLS_DIR:-./certs/sip}:/etc/parley/sip-tls:ro
+      # Internal TLS certificate folder for /status (see controller-backend).
+      - ${INTERNAL_TLS_DIR:-./certs/internal}:/etc/parley/internal-tls:ro
     depends_on:
       - rtpengine
       - freeswitch
@@ -272,6 +304,7 @@ services:
     restart: unless-stopped
 
   rtpengine:
+    logging: *log-cap
     build:
       context: ./images/rtpengine
       dockerfile: Containerfile
@@ -291,9 +324,10 @@ services:
   # No ESL/ctrl-channel wiring -PTT mute happens at the SIP endpoint instead.
   # NB: built from drachtio/drachtio-freeswitch-base; not boot-tested against
   # the current base tag here, so check `podman logs parley-freeswitch` and
-  # `podman exec -ti parley-freeswitch /usr/local/freeswitch/bin/fs_cli -x "sofia status"`
+  # `podman exec -ti parley-freeswitch sh -c 'fs_cli -p "$FREESWITCH_ESL_PASSWORD" -x "sofia status"'`
   # on first start.
   freeswitch:
+    logging: *log-cap
     build:
       context: ./images/freeswitch
       dockerfile: Containerfile
@@ -310,6 +344,9 @@ services:
       # and every group call failed with a SIP 503 (nothing listening at
       # the address pbx-core actually tried) -see entrypoint.sh.
       FREESWITCH_BIND_IP: ${RTPENGINE_PUBLIC_IP:?set RTPENGINE_PUBLIC_IP in .env to this host's routed/LAN IP}
+      # The event socket (#35) listens on 127.0.0.1 only and needs this
+      # password; letters, digits, - and _ only. The container refuses to start without it.
+      FREESWITCH_ESL_PASSWORD: ${FREESWITCH_ESL_PASSWORD:-}
     restart: unless-stopped
 
   # Live per-group transcription (groups with "Transcribe" on in the
@@ -320,13 +357,19 @@ services:
   # to the shared instance on this host (CallNest's callnest-whisper) -never
   # start a second model server here.
   transcriber:
+    logging: *log-cap
     build:
       context: ./transcriber
       dockerfile: Containerfile
     container_name: parley-transcriber
     network_mode: host   # receives RTP from rtpengine on local ports; reaches pbx-core/rtpengine/whisper on this host
     environment:
-      PBX_STATUS_URL: "http://127.0.0.1:9080/status"
+      # Set https:// in .env with the TLS pair below (#35, opt-in).
+      PBX_STATUS_URL: "${PBX_STATUS_URL:-http://127.0.0.1:9080/status}"
+      # Internal HTTPS for /talking and /poke, same variables as pbx-core.
+      INTERNAL_API_TLS_CERT: ${INTERNAL_API_TLS_CERT:-}
+      INTERNAL_API_TLS_KEY:  ${INTERNAL_API_TLS_KEY:-}
+      NODE_EXTRA_CA_CERTS:   ${NODE_EXTRA_CA_CERTS:-}
       INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?set INTERNAL_API_TOKEN in .env}
       # Bind address for /talking and /poke (same default/knob as pbx-core).
       INTERNAL_API_HOST: ${INTERNAL_API_HOST:-0.0.0.0}
@@ -344,6 +387,9 @@ services:
       PGDATABASE: ${PGDATABASE:-intercom}
       PGUSER:     ${PGUSER:-intercom_user}
       PGPASSWORD: ${PGPASSWORD:?set PGPASSWORD in .env}
+    volumes:
+      # Internal TLS certificate folder for /talking and /poke (see controller-backend).
+      - ${INTERNAL_TLS_DIR:-./certs/internal}:/etc/parley/internal-tls:ro
     depends_on:
       - pbx-core
       - postgres

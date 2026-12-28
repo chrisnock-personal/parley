@@ -23,6 +23,7 @@ COPY modules.conf.xml                    /usr/local/freeswitch/conf/autoload_con
 COPY autoload_configs/sofia.conf.xml     /usr/local/freeswitch/conf/autoload_configs/sofia.conf.xml
 COPY autoload_configs/acl.conf.xml       /usr/local/freeswitch/conf/autoload_configs/acl.conf.xml
 COPY autoload_configs/conference.conf.xml /usr/local/freeswitch/conf/autoload_configs/conference.conf.xml
+COPY autoload_configs/event_socket.conf.xml /usr/local/freeswitch/conf/autoload_configs/event_socket.conf.xml
 COPY sip_profiles/intercom.xml           /usr/local/freeswitch/conf/sip_profiles/intercom.xml
 COPY dialplan/intercom.xml               /usr/local/freeswitch/conf/dialplan/intercom.xml
 COPY entrypoint.sh                       /entrypoint.sh

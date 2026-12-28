@@ -4,8 +4,10 @@
 // time-series row to intercom_endpoint_health_log (pruned by retention).
 // Direct adaptation of Walk the Nxt Floor's sipHealthService.
 import { open as openSecret } from './secretBox';
+import { warnPlainHttpToken } from './endpointTokenWarning';
 import { query } from '../db/pool';
 import config from '../config';
+import { capHealthLog, HEALTH_LOG_MAX_ROWS } from './retentionLimits';
 
 interface Endpoint { id: string; name: string; rest_url: string | null; api_token: string | null; }
 
@@ -20,6 +22,7 @@ async function checkEndpoint(ep: Endpoint): Promise<void> {
     const headers: Record<string, string> = {};
     const token = openSecret(ep.api_token);
     if (token) headers['Authorization'] = `Bearer ${token}`;
+    warnPlainHttpToken(ep.id, ep.name, ep.rest_url, !!token);
     const resp = await fetch(`${ep.rest_url}/api/status`, { signal: controller.signal, headers });
     const latencyMs = Date.now() - start;
     if (resp.ok) {
@@ -68,6 +71,8 @@ async function pruneHealthLog(): Promise<void> {
       `DELETE FROM intercom_endpoint_health_log WHERE checked_at < now() - ($1 || ' days')::interval`,
       [config.healthLogRetentionDays]);
     if (result.rowCount) console.log(`[health] Pruned ${result.rowCount} log row(s) > ${config.healthLogRetentionDays}d`);
+    const capped = await capHealthLog(query);
+    if (capped) console.log(`[health] Removed ${capped} oldest log row(s) over ${HEALTH_LOG_MAX_ROWS} rows`);
   } catch (err) {
     console.error('[health] Failed to prune health log:', (err as Error).message);
   }

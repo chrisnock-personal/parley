@@ -1,0 +1,5 @@
+# Lets docker compose (used by the CI runner) start the stack: the main file is
+# written for rootless podman, and `keep-id` is a podman-only setting.
+services:
+  controller-backend:
+    userns_mode: !reset null

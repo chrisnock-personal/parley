@@ -17,7 +17,7 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
   const [srsUri, setSrsUri] = useState('');
   // GH #103: number boxes keep what is typed and are checked on Save, so a box
   // can be cleared and retyped without jumping to a default.
-  const [retentionText, setRetentionText] = useState('30');
+  const [retentionText, setRetentionText] = useState('365');
   const [portText, setPortText] = useState('22');
   const [archiveOn, setArchiveOn] = useState(false);
   const [transfer, setTransfer] = useState<ArchiveTransfer>({ type: 'local', path: 'transcripts' });

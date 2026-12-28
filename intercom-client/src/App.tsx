@@ -1566,7 +1566,8 @@ export default function App() {
       // matching real ring-down turret behaviour: instant pickup, no manual
       // step. Only show the manual banner for the rare inbound call without
       // these headers.
-      const inviteRequest = rtcSession._request;
+      // The INVITE comes on the public newRTCSession event (data.request), not on the session.
+      const inviteRequest = data.request;
       const callInfo = inviteRequest?.getHeader ? inviteRequest.getHeader('Call-Info') : null;
       const alertInfo = inviteRequest?.getHeader ? inviteRequest.getHeader('Alert-Info') : null;
       const autoAnswer = /answer-after\s*=\s*0/i.test(callInfo || '') || /auto-?answer/i.test(alertInfo || '');
@@ -1748,6 +1749,17 @@ export default function App() {
     try { incoming.session.terminate({ status_code: 486 }); } catch { /* ignore */ }
     setIncomingQueue((q) => q.slice(1));
   }, [incoming]);
+
+  // Feed ducking follows the device choice for every group on the buttons (issue #10).
+  // Depend on the button codes, not just their count, so a renamed button is picked up.
+  // Above the sign-in returns below: a hook after them crashes the page at sign-in.
+  const feedButtonCodes = (session?.buttons ?? []).filter((b) => b.button_type === 'group')
+    .map((b) => b.target_group_dial_code!).join('\0');
+  useEffect(() => {
+    for (const code of feedButtonCodes.split('\0').filter(Boolean)) {
+      managerRef.current.setFeedDuck(lineSlot(code), feedDuckCodes.includes(code));
+    }
+  }, [feedDuckCodes, feedButtonCodes]);
 
   if (!session) {
     return <LoginScreen onLogin={handleLogin} onSubmitGesture={() => managerRef.current.primeAudio()} />;
@@ -1954,14 +1966,6 @@ export default function App() {
       }
     }
   };
-  // Feed ducking follows the device choice for every group on the buttons (issue #10).
-  // Depend on the button codes, not just their count, so a renamed button is picked up.
-  const feedButtonCodes = groupButtons.map((b) => b.target_group_dial_code!).join('\0');
-  useEffect(() => {
-    for (const code of feedButtonCodes.split('\0').filter(Boolean)) {
-      managerRef.current.setFeedDuck(lineSlot(code), feedDuckCodes.includes(code));
-    }
-  }, [feedDuckCodes, feedButtonCodes]);
   const actions: SlotActions = {
     setMuted: (slot, m) => managerRef.current.setMuted(slot, m),
     setListenMuted: (slot, v) => managerRef.current.setListenMuted(slot, v),

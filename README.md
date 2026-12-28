@@ -367,6 +367,13 @@ the only `:latest` rtpengine on Docker Hub is ~5 years old.
   different interface than the one pbx-core is configured to dial, which
   silently breaks every group call.
 
+  The event socket (`mod_event_socket`, control port 8021) is ours too: it
+  listens on `127.0.0.1` only, with the loopback ACL, and needs
+  `FREESWITCH_ESL_PASSWORD` in `.env` (letters, digits, `-`, `_`). The container
+  refuses to start without it, so the group-call mixer stays down until it is
+  set. Nothing off this host uses port 8021. To check from the host:
+  `podman exec -ti parley-freeswitch sh -c 'fs_cli -p "$FREESWITCH_ESL_PASSWORD" -x "sofia status"'`.
+
 ## Run it (podman-compose)
 ```bash
 cp .env.example .env
@@ -490,14 +497,14 @@ the internal HTTP APIs stay plain unless you turn on TLS for them.
 the Health page's log requests carry `INTERNAL_API_TOKEN` over the compose
 network. It is optional and off by default. To turn it on:
 
-1. Make a certificate whose name matches the URL host:
-   `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout log-reader-key.pem -out log-reader-cert.pem -days 365 -subj /CN=log-reader -addext subjectAltName=DNS:log-reader`
-2. Mount it into `log-reader` (commented volumes in `docker-compose.yml`) and set
-   `LOG_READER_TLS_CERT` and `LOG_READER_TLS_KEY` in `.env` to the paths inside
-   the container.
-3. Set `LOG_READER_URL=https://log-reader:9300` in `.env`, and mount the same
-   certificate into `controller-backend` with `NODE_EXTRA_CA_CERTS` pointing at
-   it, so the backend trusts it.
+1. Make the certificate with `scripts/generate-internal-tls-cert.sh` (see the
+   internal APIs section below). Its name list includes `log-reader`.
+2. The compose file mounts the certificate folder into `log-reader` read-only.
+   Set `LOG_READER_TLS_CERT=/etc/parley/internal-tls/cert.pem` and
+   `LOG_READER_TLS_KEY=/etc/parley/internal-tls/key.pem` in `.env`.
+3. Set `LOG_READER_URL=https://log-reader:9300` in `.env`, and
+   `NODE_EXTRA_CA_CERTS=/etc/parley/internal-tls/ca.pem`, so the backend trusts
+   the certificate.
 
 Setting only one of the two TLS variables stops `log-reader` at start-up. The
 backend picks HTTP or HTTPS from the URL scheme, so a mismatch fails the log
@@ -517,17 +524,12 @@ are unchanged.
 on the same ports, so the token is no longer sent in clear. Both services
 take the same pair, and every caller must switch with them: a plain-HTTP
 caller of an HTTPS server (or the reverse) fails, with no fallback.
-1. Make a certificate for every address callers use. pbx-core and the
-   transcriber call each other on `127.0.0.1` by default, so include loopback
-   as well as the LAN IP, and keep the key `0600` with its owner matching the
-   user the container runs as (an unreadable key stops the service at start):
-   `openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout internal-key.pem -out internal-cert.pem -days 3650 -subj /CN=parley-internal -addext "subjectAltName=IP:<RTPENGINE_PUBLIC_IP>,IP:127.0.0.1"`
-2. Mount the two files into pbx-core and the transcriber, and set the two variables there. Each service reads the pair only at start-up, so restart it after changing or replacing the certificate.
-3. In controller-backend, pbx-core and the transcriber, set `NODE_EXTRA_CA_CERTS` to the certificate (Node then trusts it as well as the system store).
-4. Switch the URLs to `https://`: `PBX_BASE_URL` and `TRANSCRIBER_URL` (controller-backend), `PBX_STATUS_URL` (transcriber), `TRANSCRIBER_POKE_URL` (pbx-core).
+1. Make the certificate with `RTPENGINE_PUBLIC_IP=<this host's LAN IP> scripts/generate-internal-tls-cert.sh`. It writes `cert.pem`, `key.pem` (mode 600) and `ca.pem` to `certs/internal/` (or `INTERNAL_TLS_DIR`). One certificate covers `127.0.0.1`, the LAN IP, `log-reader` and `parley-internal`, so pbx-core, the transcriber, controller-backend and log-reader all use the same files. Give the key the owner the container user needs (an unreadable key stops the service at start). Refuses to replace an existing key unless `FORCE=1`.
+2. The compose file already mounts that folder read-only into pbx-core, the transcriber, controller-backend and log-reader. Nothing is switched on until `.env` sets the variables (see `.env.example`): `INTERNAL_API_TLS_CERT`, `INTERNAL_API_TLS_KEY`, `NODE_EXTRA_CA_CERTS`, `LOG_READER_TLS_CERT`, `LOG_READER_TLS_KEY`.
+3. Switch the URLs to `https://` in the same `.env`: `LOG_READER_URL`, `PBX_BASE_URL` and `TRANSCRIBER_URL` (controller-backend), `PBX_STATUS_URL` (transcriber), `TRANSCRIBER_POKE_URL` (pbx-core).
+4. Every caller must switch together with its server: a plain-HTTP caller of an HTTPS server (or the reverse) fails, with no fallback. Restart all of them after the change, since each reads the pair only at start-up.
 
-`docker-compose.yml` doesn't do any of this yet, so the defaults stay plain
-HTTP. The helper that reads the pair is in `pbx-core/src/internalAuth.ts`
+The helper that reads the pair is in `pbx-core/src/internalAuth.ts`
 and `transcriber/src/internalAuth.ts`, which are kept identical. Not yet
 verified in the running stack (see the PR).
 
@@ -646,10 +648,22 @@ the browser, so they need no backend, database or phone system. One command,
 from the repo root:
 
 ```sh
+(cd intercom-client && npm ci)
 cd controller/frontend && npm ci && npx playwright install --with-deps chromium && npm run test:e2e
 ```
 
 They run in CI as the `console-browser` job in `.github/workflows/checks.yml`.
+
+One more test runs against the real controller and database (first sign-in,
+forced password change, then every page). It needs an empty, throwaway
+PostgreSQL 16 database, given by the usual `PG*` variables:
+
+```sh
+(cd controller/backend && npm ci && npm run build)
+(cd controller/frontend && npm run test:e2e:real)
+```
+
+CI runs it as the `console-real-server` job.
 
 ## Repo layout
 ```

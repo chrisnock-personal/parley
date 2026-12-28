@@ -412,6 +412,11 @@ section.c-col .c-h2 { padding: 0; }
 .c-muted-note { color: var(--red); font-size: 12px; }
 .c-live-help { margin: 0; padding: 8px 16px 12px 28px; }
 /* Mute everyone but… (issue #24): one row per group, one Undo. */
+/* Live screen review (issue #94): space under the card heading, SIP status as a bar with a word. */
+.c-bulk-card > .c-help { margin-bottom: 12px; }
+.c-bulk-row .c-btn { white-space: nowrap; }
+.c-status-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #2e1518; border: 1px solid var(--red); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; color: var(--text); font-size: 13px; }
+.c-status-word { font-weight: 700; font-size: 12px; color: var(--red); background: rgba(229, 103, 90, 0.15); border-radius: 999px; padding: 2px 9px; white-space: nowrap; }
 .c-bulk-row { flex-wrap: wrap; }
 .c-bulk-row .c-muted-note { margin-top: 4px; }
 .c-bulk-picker { display: flex; flex-direction: column; gap: 4px; padding: 10px 16px 12px 28px; }
@@ -422,9 +427,16 @@ section.c-col .c-h2 { padding: 0; }
 .c-stack .c-avatar { border: 2px solid var(--panel); margin-left: -6px; }
 .c-stack .c-avatar:first-child { margin-left: 0; }
 .c-people-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.c-person { display: flex; align-items: center; gap: 8px; font: 13px var(--sans); padding: 8px 10px; border-radius: 8px; background: #16191d; border: 1px solid transparent; color: var(--text); cursor: pointer; text-align: left; }
+.c-person { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; font: 13px var(--sans); padding: 10px; border-radius: 8px; background: #16191d; border: 1px solid transparent; color: var(--text); cursor: pointer; text-align: left; }
 .c-person:hover { border-color: var(--line); }
 .c-person.off { color: var(--text-dim); }
+/* Always two lines for the name, so the tiles in a row line up (#95). */
+.c-person-name { font-weight: 600; line-height: 1.35; height: 2.7em; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.c-presence { display: flex; align-items: center; gap: 6px; }
+.c-presence-word { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--panel-2); color: #c9d0d8; }
+.c-presence-word.on { color: var(--green); }
+.c-quiet { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 0 16px 16px; }
+.c-quiet > div { border: 1px dashed var(--line); border-radius: 8px; padding: 10px; font-size: 13px; color: var(--text-dim); }
 .c-filters { padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .c-act { display: inline-flex; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--accent); }
 .c-act.call { color: var(--green); } .c-act.sign { color: #c9d0d8; } .c-act.del { color: #ef8a7b; }
@@ -554,3 +566,4 @@ dialog.c-confirm .c-actions { justify-content: flex-end; }
   .c-list { box-shadow: inset -18px 0 14px -14px rgba(0, 0, 0, .6); }
 }
 .c-row-head { column-gap: 12px; }
+.c-bulk-card > .c-help { padding: 0 16px; }
