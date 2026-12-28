@@ -55,6 +55,14 @@ async function signIn(browser: Browser, extension: string, name: string) {
       constructor(config?: RTCConfiguration) { super(config); pcs.push(this); }
     };
   });
+  // First line of every SIP message, so a failed call can be followed in the CI log.
+  page.on('websocket', (ws) => {
+    if (!ws.url().endsWith('/ws')) return;
+    const line = (arrow: string) => (f: { payload: string | Buffer }) =>
+      console.log(`${new Date().toISOString().slice(11, 23)} ${name} ${arrow} ${String(f.payload).split('\r\n')[0]}`);
+    ws.on('framesent', line('sends'));
+    ws.on('framereceived', line('gets'));
+  });
   await page.route(/fonts\.(googleapis|gstatic)\.com/, (route) => route.fulfill({ contentType: 'text/css', body: '' }));
   await page.goto('/intercom-client/');
   await page.getByLabel('Extension').fill(extension);
