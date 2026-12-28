@@ -489,9 +489,10 @@ button.c-btn.wide { width: 100%; }
 .c-settings { display: flex; flex-direction: column; gap: 16px; }
 .c-set-card { padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; }
 .c-set-h { margin: 0; font-size: 16px; font-weight: 600; color: var(--text); }
-.c-set-row { display: inline-flex; align-items: center; gap: 10px; }
+.c-set-row { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.c-set-row input { min-width: 0; flex: 1 1 auto; width: 100%; }
 .c-set-unit { font: 400 14px var(--sans); color: var(--text); }
-.c-set-prefix { font: 400 13px var(--mono); color: var(--text-dim); }
+.c-set-prefix { font: 400 13px var(--mono); color: var(--text-dim); overflow-wrap: anywhere; min-width: 0; }
 .c-set-indent { padding-left: 48px; display: flex; flex-direction: column; gap: 14px; }
 .c-set-grid { display: grid; grid-template-columns: 2fr 1.2fr 90px 2fr; gap: 12px; }
 @media (max-width: 900px) { .c-set-grid { grid-template-columns: 1fr 1fr; } .c-set-indent { padding-left: 0; } }

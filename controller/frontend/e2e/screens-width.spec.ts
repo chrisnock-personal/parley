@@ -4,6 +4,16 @@
 import { test, expect, Route, Page } from '@playwright/test';
 
 const GROUP = { id: 'g1', name: 'Sample Team', dial_code: '101', mode: 'announce', ptt_default: false, transcribe_enabled: true, chat_enabled: true, holder_count: 0 };
+const HEALTH = {
+  timestamp: '2026-01-01T00:00:00Z',
+  backend: { uptime_seconds: 3600, uptime_human: '1h 0m', memory_mb: 120, memory_total_mb: 512, node_version: 'v22' },
+  host: { hostname: 'example-host', platform: 'linux', arch: 'x64' },
+  system: { cpu_pct: 12, cpu_count: 4, mem_used_mb: 900, mem_total_mb: 4096, mem_free_mb: 3196, mem_used_pct: 22,
+    disk_used_mb: 10240, disk_total_mb: 51200, disk_free_mb: 40960, disk_used_pct: 20 },
+  endpoints: [],
+  pbx_core: { reachable: true, registrations: 0, calls: 0 },
+  database: { size: '12 MB', active_queries: 0, table_sizes: [] },
+};
 const USER = { id: 'u2', name: 'Ada Example', extension: '2001', email: 'ada@example.net', role: 'member' };
 
 async function mockApi(page: Page) {
@@ -13,6 +23,7 @@ async function mockApi(page: Page) {
     if (path.endsWith('/auth/me')) return json({ user: { id: 'u1', email: 'admin@example.net', role: 'admin', password_changed: true } });
     if (path.endsWith('/groups')) return json([GROUP]);
     if (path.endsWith('/directory/users') || path.endsWith('/users')) return json([USER]);
+    if (path.endsWith('/system/health')) return json(HEALTH);
     if (path.endsWith('/live')) return json({ registrations: [], calls: [], talking: [] });
     if (path.endsWith('/live/stream')) return route.fulfill({ status: 404, body: '' });
     return json([]);
