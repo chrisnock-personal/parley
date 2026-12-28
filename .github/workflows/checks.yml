@@ -132,6 +132,8 @@ jobs:
               echo "$name=$(openssl rand -hex 24)"
             done
           } >> "$GITHUB_ENV"
+      - name: Build the transcriber image (its Containerfile changed)
+        run: docker compose build transcriber
       - name: Start the stack (database, controller, console, phone system, media)
         run: docker compose up -d --build postgres controller-backend controller-frontend pbx-core
       - name: Wait for the stack

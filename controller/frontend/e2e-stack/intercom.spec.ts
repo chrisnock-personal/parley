@@ -133,12 +133,9 @@ test.afterEach(async ({}, info) => {
   expect(crashes).toEqual([]);
 });
 
-// The phone system asks the called client to pick up by itself. A client built
-// today shows the incoming-call banner instead: the image installs a newer
-// jssip than the lockfile, where `session._request` no longer exists. Remove
-// `test.fail` once that is fixed.
+// The phone system asks the called client to pick up by itself, and the client
+// answers without a manual step.
 test('direct call is answered automatically', async () => {
-  test.fail();
   await camera.getByRole('button', { name: 'Call Director, online' }).click();
   await expect(director.getByText(/^On call ·/)).toBeVisible({ timeout: 10_000 });
 });
