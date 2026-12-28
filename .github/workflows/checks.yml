@@ -128,7 +128,7 @@ jobs:
           {
             echo "RTPENGINE_PUBLIC_IP=$(hostname -I | awk '{print $1}')"
             echo "SEED_DEMO=true"
-            for name in PGPASSWORD JWT_SECRET ADMIN_PASSWORD INTERNAL_API_TOKEN DRACHTIO_SECRET DEMO_PASSWORD E2E_NEW_ADMIN_PASSWORD; do
+            for name in PGPASSWORD JWT_SECRET ADMIN_PASSWORD INTERNAL_API_TOKEN DRACHTIO_SECRET FREESWITCH_ESL_PASSWORD DEMO_PASSWORD E2E_NEW_ADMIN_PASSWORD; do
               echo "$name=$(openssl rand -hex 24)"
             done
           } >> "$GITHUB_ENV"
