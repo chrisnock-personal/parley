@@ -296,3 +296,30 @@ test('the nonce table never grows past its cap (#65)', async () => {
   assert.ok(nonces <= 10_000, `nonce table holds ${nonces} entries, above the 10000 cap`);
   assert.ok(nonces >= 9_000, 'the newest nonces are kept');
 });
+
+test('two copies of one digest sent together: only the first is accepted', async () => {
+  const nonce = await freshNonce();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  __setHa1LookupForTests(async (ext: string) => {
+    await gate;
+    return { ha1: HA1[ext] ?? null, fromCache: false };
+  });
+  const header = authorization('alice', nonce, 1, HA1.alice);
+  const first = fakeRes();
+  const second = fakeRes();
+  const p1 = requireDigestAuth(fakeReq(header), first, 'REGISTER');
+  const p2 = requireDigestAuth(fakeReq(header), second, 'REGISTER');
+  release();
+  assert.equal(await p1, 'alice');
+  assert.equal(await p2, null);
+  assert.equal(second.last().status, 403);
+});
+
+test('a response of the wrong length is refused without a crash', async () => {
+  const nonce = await freshNonce();
+  const header = authorization('alice', nonce, 1, HA1.alice).replace(/response="[^"]+"/, 'response="abc"');
+  const res = fakeRes();
+  assert.equal(await requireDigestAuth(fakeReq(header), res, 'REGISTER'), null);
+  assert.equal(res.last().status, 403);
+});

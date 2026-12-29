@@ -134,6 +134,13 @@ function md5(s: string): string {
   return crypto.createHash('md5').update(s).digest('hex');
 }
 
+/** Compares two hex digests in constant time (lengths are checked first). */
+function sameHex(expected: string, given: string): boolean {
+  const a = Buffer.from(expected.toLowerCase(), 'utf8');
+  const b = Buffer.from(given.toLowerCase(), 'utf8');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 /** Parses a `Digest key1="val1", key2=val2, ...` header value (quoted or
  * bare tokens -algorithm/qop/nc are conventionally sent unquoted). */
 function parseDigestHeader(value: string): Record<string, string> {
@@ -223,7 +230,12 @@ export async function requireDigestAuth(req: any, res: any, mode: 'REGISTER' | '
   // HA1 and fails like a bad password, so "exists" and "doesn't" look alike.
   const ha2 = md5(`${req.method}:${uri}`);
   const matches = (ha1: string | null): boolean =>
-    !!ha1 && md5(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`) === response.toLowerCase();
+    !!ha1 && sameHex(md5(`${ha1}:${nonce}:${nc}:${cnonce}:${qop}:${ha2}`), response);
+
+  // Reserve this nonce count before the first await: the lookup below can
+  // yield, and a second copy of the same request must then fail the check above.
+  // A request that fails burns the nonce anyway (fail), so nothing is lost.
+  entry.lastNc = ncNum;
 
   const first = await ha1Lookup(extension, false);
   let ok = matches(first.ha1);
@@ -237,6 +249,5 @@ export async function requireDigestAuth(req: any, res: any, mode: 'REGISTER' | '
   }
   if (!ok) { fail(); return null; }
 
-  entry.lastNc = ncNum; // accept, and require strictly-increasing nc on this nonce's next use
-  return extension;
+  return extension; // nc was reserved above, so the next use must be strictly higher
 }
