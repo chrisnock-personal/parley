@@ -385,6 +385,7 @@ cp .env.example .env
 # Once per host, first: log-reader's socket directory (see "The Health page's log viewer").
 podman-compose up -d --build
 ```
+- Ports: the console's host ports come from `PARLEY_HTTP_PORT` and `PARLEY_HTTPS_PORT` in `.env` (defaults 8080 and 8445). The URLs below assume the defaults.
 - Controller UI: `https://<host>:8445` (plain `http://<host>:8080` serves
   `localhost` only and redirects everyone else to HTTPS) -sign in
   with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from `.env`. That's only the first

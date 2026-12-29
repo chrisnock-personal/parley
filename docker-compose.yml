@@ -212,12 +212,13 @@ services:
       # written by controller-backend, only read here.
       - parley-tls-custom:/etc/nginx/tls-custom:ro
     ports:
-      - "8080:80"
-      # Host 8443 is taken on this machine by callowl-frontend and 8444 by
-      # callnest-frontend (8446 is Open Turret's) -mapped to 8445 here
-      # instead; the container's own nginx still listens on 443 internally,
-      # only the host-side mapping changed.
-      - "8445:443"
+      # Host ports are set in .env (PARLEY_HTTP_PORT, PARLEY_HTTPS_PORT); the
+      # defaults are 8080 and 8445. Host 8443 is taken on the lab machine by
+      # callowl-frontend and 8444 by callnest-frontend (8446 is Open Turret's),
+      # which is why HTTPS is mapped to 8445. The container's own nginx still
+      # listens on 80 and 443 internally; only the host-side ports change.
+      - "${PARLEY_HTTP_PORT:-8080}:80"
+      - "${PARLEY_HTTPS_PORT:-8445}:443"
     restart: unless-stopped
 
   pbx-core:
