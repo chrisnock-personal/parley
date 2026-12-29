@@ -86,8 +86,10 @@ for (const width of [360, 390, 1280]) {
     test('Export CSV saves a file named by the server', async ({ page }) => {
       await mockApi(page);
       await openConversations(page);
-      await page.getByRole('button', { name: 'Export CSV' }).click();
-      const download = await page.waitForEvent('download');
+      const [download] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Export CSV' }).click(),
+      ]);
       expect(download.suggestedFilename()).toBe('parley-conversations-sample.csv');
       expect(readFileSync((await download.path())!, 'utf8').split('\n')[0]).toBe('When,Group,Who,Kind,Text');
     });
