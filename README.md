@@ -725,6 +725,11 @@ patches/
 - **Direct WebSocket clients**: browsers share nginx's address, so failed
   sign-ins over WebSocket are not counted per source by default. Set
   `SIP_WS_PROXY_ADDRESSES` (see `.env.example`) to count every other address.
+  Setup (issue #72):
+  1. Find nginx's address on the Docker network: `docker inspect parley-controller-frontend`, then `NetworkSettings.Networks`.
+  2. Set `SIP_WS_PROXY_ADDRESSES` to that address in `.env` and restart pbx-core.
+  3. Check: a browser sign-in through nginx is not counted per source, and a direct client on `:8188` is.
+  pbx-core does not log the source address, so step 1 is the way to find it. Not yet verified on a running stack.
 - **Directory passwords have an 8-character minimum for new passwords only**
   (issue #64): the People page and the API refuse to save a shorter one, but
   a user who already had 1-7 characters when the check landed keeps it, on
