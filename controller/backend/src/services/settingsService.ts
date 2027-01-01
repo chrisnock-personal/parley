@@ -23,6 +23,8 @@ export interface Settings {
   archive_enabled: boolean;           // write lines to dated files before deleting them (#28)
   archive_transfer: ArchiveTransfer;
   summaries_enabled: boolean;         // AI summary per group per shift (#29)
+  ollama_url: string;                 // Ollama server URL (#145)
+  ollama_model: string;               // Ollama model name (#145)
   shift_starts: string[];             // "HH:MM", sorted
   shift_timezone: string;             // IANA zone the shift times are in
   shift_names: Record<string, string>; // optional name per start time, e.g. {"06:00": "Day"}
@@ -33,7 +35,7 @@ export interface Settings {
 const DEFAULTS: Settings = {
   siprec_srs_uri: null, transcript_retention_days: 365,
   archive_enabled: false, archive_transfer: { type: 'local', path: 'transcripts' },
-  summaries_enabled: false, shift_starts: ['06:00', '14:00', '22:00'], shift_timezone: 'UTC', shift_names: {}, backup_recipient: null,
+  summaries_enabled: false, ollama_url: 'http://host.containers.internal:11434', ollama_model: 'qwen2.5:7b', shift_starts: ['06:00', '14:00', '22:00'], shift_timezone: 'UTC', shift_names: {}, backup_recipient: null,
   archive_last_error: null,
 };
 
@@ -65,6 +67,8 @@ export async function getSettings(): Promise<Settings> {
     archive_enabled: raw.get('archive_enabled') === 'true',
     archive_transfer: parseTransfer(raw.get('archive_transfer')),
     summaries_enabled: raw.get('summaries_enabled') === 'true',
+    ollama_url: raw.get('ollama_url')?.trim() || process.env.OLLAMA_URL?.trim() || DEFAULTS.ollama_url,
+    ollama_model: raw.get('ollama_model')?.trim() || process.env.OLLAMA_MODEL?.trim() || DEFAULTS.ollama_model,
     shift_starts: starts.length ? [...new Set(starts)].sort() : DEFAULTS.shift_starts,
     shift_timezone: raw.get('shift_timezone')?.trim() || DEFAULTS.shift_timezone,
     shift_names: parseNames(raw.get('shift_names')),
@@ -127,6 +131,20 @@ export async function updateSettings(actor: string, fields: Partial<Settings>): 
   if (fields.summaries_enabled !== undefined) {
     if (typeof fields.summaries_enabled !== 'boolean') throw createError('summaries_enabled must be true or false', 400);
     writes.push(['summaries_enabled', String(fields.summaries_enabled)]);
+  }
+  if (fields.ollama_url !== undefined) {
+    const url = typeof fields.ollama_url === 'string' ? fields.ollama_url.trim().replace(/\/+$/, '') : '';
+    if (!url || url.length > 200 || !/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(url)) {
+      throw createError('ollama_url must be an http:// or https:// address', 400);
+    }
+    writes.push(['ollama_url', url]);
+  }
+  if (fields.ollama_model !== undefined) {
+    const model = typeof fields.ollama_model === 'string' ? fields.ollama_model.trim() : '';
+    if (!/^[\w.:/-]{1,100}$/.test(model)) {
+      throw createError('ollama_model must be a model name like qwen2.5:7b', 400);
+    }
+    writes.push(['ollama_model', model]);
   }
   if (fields.shift_starts !== undefined) {
     const s = fields.shift_starts;

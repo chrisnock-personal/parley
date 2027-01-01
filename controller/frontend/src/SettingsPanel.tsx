@@ -22,6 +22,8 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
   const [archiveOn, setArchiveOn] = useState(false);
   const [transfer, setTransfer] = useState<ArchiveTransfer>({ type: 'local', path: 'transcripts' });
   const [summariesOn, setSummariesOn] = useState(false);
+  const [ollamaUrl, setOllamaUrl] = useState('http://host.containers.internal:11434');
+  const [ollamaModel, setOllamaModel] = useState('qwen2.5:7b');
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [timezone, setTimezone] = useState('UTC');
   const [recipient, setRecipient] = useState('');
@@ -37,6 +39,8 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
     setArchiveOn(s.archive_enabled);
     setTransfer(s.archive_transfer);
     setSummariesOn(s.summaries_enabled);
+    setOllamaUrl(s.ollama_url ?? 'http://host.containers.internal:11434');
+    setOllamaModel(s.ollama_model ?? 'qwen2.5:7b');
     setShifts(s.shift_starts.map((time) => ({ time, name: s.shift_names?.[time] ?? '' })));
     setTimezone(s.shift_timezone);
     setRecipient(s.backup_recipient ?? '');
@@ -62,6 +66,14 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
     const times = shifts.map((r) => r.time);
     if (times.some((t) => !t)) { onError('Every shift needs a start time. Set it or remove the row.'); return; }
     if (new Set(times).size !== times.length) { onError('Two shifts start at the same time. Give each its own time, or remove one.'); return; }
+    const cleanOllamaUrl = ollamaUrl.trim().replace(/\/+$/, '');
+    if (!/^https?:\/\/[^\s/]+(\/[^\s]*)?$/.test(cleanOllamaUrl)) {
+      onError('Ollama address must be an http:// or https:// address.'); return;
+    }
+    const cleanOllamaModel = ollamaModel.trim();
+    if (!/^[\w.:/-]{1,100}$/.test(cleanOllamaModel)) {
+      onError('Summary model must be a model name like qwen2.5:7b.'); return;
+    }
     setBusy(true); setMessage(null);
     try {
       const rows = shifts;
@@ -71,6 +83,8 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
         archive_enabled: archiveOn,
         archive_transfer: { ...transfer, port: transfer.type === 'scp' ? port : transfer.port },
         summaries_enabled: summariesOn,
+        ollama_url: cleanOllamaUrl,
+        ollama_model: cleanOllamaModel,
         shift_starts: rows.map((r) => r.time),
         shift_names: Object.fromEntries(rows.filter((r) => r.name.trim()).map((r) => [r.time, r.name.trim()])),
         shift_timezone: timezone.trim(),
@@ -188,6 +202,14 @@ export default function SettingsPanel({ onError }: { onError: (msg: string) => v
             <input value={timezone} list="parley-zones" onChange={(e) => setTimezone(e.target.value)} style={{ maxWidth: 280 }} />
             <datalist id="parley-zones">{ZONES.map((z) => <option key={z} value={z} />)}</datalist>
           </label>
+          <div className="c-set-grid">
+            <label className="c-field">Ollama address
+              <input value={ollamaUrl} placeholder="http://host.containers.internal:11434" spellCheck={false} onChange={(e) => setOllamaUrl(e.target.value)} />
+            </label>
+            <label className="c-field">Summary model
+              <input value={ollamaModel} placeholder="qwen2.5:7b" spellCheck={false} onChange={(e) => setOllamaModel(e.target.value)} />
+            </label>
+          </div>
         </div>
       </section>
 
