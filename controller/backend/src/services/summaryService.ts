@@ -15,8 +15,6 @@ import { getSettings } from './settingsService';
 import { SummaryLine, buildSummaryRequest, formatSummaryLines } from './summaryPrompt';
 import { currentShift, previousShift, shiftLabel, Shift } from './shiftTimes';
 
-const OLLAMA_URL = process.env.OLLAMA_URL || 'http://host.containers.internal:11434';
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'qwen2.5:7b';
 const TICK_MS = 60_000;
 const MAX_LINES = 400;
 
@@ -36,12 +34,12 @@ async function linesIn(groupId: string, from: Date, to: Date): Promise<Line[]> {
   return rows.reverse();
 }
 
-async function askOllama(groupName: string, lines: Line[], tz: string): Promise<string> {
-  const res = await fetch(`${OLLAMA_URL}/api/chat`, {
+async function askOllama(groupName: string, lines: Line[], tz: string, ollamaUrl: string, ollamaModel: string): Promise<string> {
+  const res = await fetch(`${ollamaUrl.replace(/\/+$/, '')}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal: AbortSignal.timeout(180_000),
-    body: JSON.stringify(buildSummaryRequest(groupName, lines, tz, OLLAMA_MODEL)),
+    body: JSON.stringify(buildSummaryRequest(groupName, lines, tz, ollamaModel)),
   });
   if (!res.ok) throw new Error(`Ollama HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const text = ((await res.json()) as { message?: { content?: string } }).message?.content?.trim();
@@ -57,16 +55,16 @@ function serial<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
-async function summariseGroup(g: { id: string; name: string }, shift: Shift, partial: boolean, tz: string): Promise<boolean> {
+async function summariseGroup(g: { id: string; name: string }, shift: Shift, partial: boolean, tz: string, ollamaUrl: string, ollamaModel: string): Promise<boolean> {
   const lines = await linesIn(g.id, shift.start, shift.end);
   if (!lines.length) return false;
-  const summary = await askOllama(g.name, lines, tz);
+  const summary = await askOllama(g.name, lines, tz, ollamaUrl, ollamaModel);
   await query(
     `INSERT INTO intercom_shift_summaries (group_id, shift_start, shift_end, summary, line_count, model, partial)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (group_id, shift_start) DO UPDATE
        SET shift_end = $3, summary = $4, line_count = $5, model = $6, partial = $7, created_at = now()`,
-    [g.id, shift.start, shift.end, summary, lines.length, OLLAMA_MODEL, partial]);
+    [g.id, shift.start, shift.end, summary, lines.length, ollamaModel, partial]);
   console.log(`[summaries] ${g.name} ${shiftLabel(shift, tz)}${partial ? ' (so far)' : ''}: ${lines.length} line(s)`);
   return true;
 }
@@ -87,7 +85,7 @@ async function tick() {
     const done = await queryOne<{ partial: boolean }>(
       `SELECT partial FROM intercom_shift_summaries WHERE group_id = $1 AND shift_start = $2`, [g.id, prev.start]);
     if (done && !done.partial) continue;
-    await serial(() => summariseGroup(g, prev, false, s.shift_timezone))
+    await serial(() => summariseGroup(g, prev, false, s.shift_timezone, s.ollama_url, s.ollama_model))
       .catch((e) => console.error(`[summaries] ${g.name}: ${(e as Error).message}`));
   }
 }
@@ -109,7 +107,7 @@ export async function summariseNow(code?: string): Promise<{ groups: number; shi
   const shift = { start: cur.start, end: new Date() };
   const groups = await summarisableGroups(code);
   for (const g of groups) {
-    void serial(() => summariseGroup(g, shift, true, s.shift_timezone))
+    void serial(() => summariseGroup(g, shift, true, s.shift_timezone, s.ollama_url, s.ollama_model))
       .catch((e) => console.error(`[summaries] ${g.name}: ${(e as Error).message}`));
   }
   return { groups: groups.length, shift: shiftLabel(cur, s.shift_timezone, s.shift_names) };

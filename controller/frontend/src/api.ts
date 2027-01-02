@@ -92,6 +92,8 @@ export interface Settings {
   archive_enabled: boolean;          // #28
   archive_transfer: ArchiveTransfer;
   summaries_enabled: boolean;        // #29
+  ollama_url: string;
+  ollama_model: string;
   shift_starts: string[];
   shift_timezone: string;
   shift_names: Record<string, string>;
